@@ -11,16 +11,21 @@ android {
         applicationId = "com.kotlin_compose_minimal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "PROXY_BASE_URL", "\"http://localhost:8787\"")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            val releaseUrl = (project.findProperty("PROXY_RELEASE_URL") as String?) ?: ""
+            buildConfigField("String", "PROXY_BASE_URL", "\"$releaseUrl\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -33,6 +38,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -50,7 +56,9 @@ dependencies {
     implementation(libs.multimult)
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

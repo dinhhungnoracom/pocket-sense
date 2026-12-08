@@ -3,6 +3,9 @@ package com.kotlin_compose_minimal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -140,6 +143,12 @@ fun SplitTabScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
+
+                if (state.splitPhoto == null) {
+                    state.splitOcrBanner?.let { banner ->
+                        Text(banner, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
 
                 state.splitPhoto?.let { bmp ->
                     Box(
@@ -581,6 +590,12 @@ private fun CollectFromFriendsSection(
     val qrBitmap = remember(solanaPayUri) {
         solanaPayUri?.let { QrCodeHelper.generateQrBitmap(it, 440) }
     }
+    val createQrFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) {
+            val saved = qrBitmap?.let { QrCodeHelper.writeQr(context, uri, it) } == true
+            savedQrNote = if (saved) "Saved QR image" else "Could not save QR image"
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -642,8 +657,14 @@ private fun CollectFromFriendsSection(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val ok = qrBitmap?.let { QrCodeHelper.saveQrToGallery(context, it) } == true
-                        savedQrNote = if (ok) "✓ Saved QR image to Pictures/PocketSense" else "Could not save QR image"
+                        qrBitmap?.let { bitmap ->
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                createQrFile.launch("PocketSense_QR.png")
+                            } else {
+                                val saved = QrCodeHelper.saveQrToGallery(context, bitmap)
+                                savedQrNote = if (saved) "Saved QR image to Pictures/PocketSense" else "Could not save QR image"
+                            }
+                        }
                     },
                     enabled = qrBitmap != null,
                     shape = RoundedCornerShape(12.dp),

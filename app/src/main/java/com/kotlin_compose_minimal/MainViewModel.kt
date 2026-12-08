@@ -2,11 +2,11 @@ package com.kotlin_compose_minimal
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
-import com.funkatronics.encoders.Base58
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
@@ -33,7 +33,6 @@ data class WalletUiState(
     val address: String? = null,
     val isLoading: Boolean = false,
     val isRefreshingWallet: Boolean = false,
-    val isAirdropping: Boolean = false,
     val walletStatusNote: String? = null,
     val onChainSolBalance: Double? = null,
     val solPriceUsd: Double? = null,
@@ -88,6 +87,14 @@ data class WalletUiState(
         splitError = null,
     )
 
+    internal fun startLensScan(): WalletUiState = copy(
+        isScanning = true,
+        scannedAsset = null,
+        scanError = null,
+        pendingOrderAsset = null,
+        lastReceipt = null,
+    )
+
     fun paperHoldingForMint(mint: String): Double =
         paperPortfolio.holdingForMint(mint)
 }
@@ -120,7 +127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ocrJob: Job? = null
     private var ocrSeq: Long = 0L
     private var splitRecipientSeq: Long = 0L
-    private var splitSignerSeq: Long = 0L
+    private var signerSeq: Long = 0L
 
     init {
         seekerConnect.authorization
@@ -139,7 +146,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         walletBalanceJob?.cancel()
         walletSeq++
-        if (newAddr != prevAddr) ++splitSignerSeq
+        if (newAddr != prevAddr) ++signerSeq
 
         val portfolioForWallet = portfolioStore.get(activeChain, newAddr)
         _uiState.update {
@@ -205,30 +212,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun requestDevnetAirdrop() {
-        val addr = _uiState.value.address ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isAirdropping = true, walletStatusNote = "Requesting 1 SOL on Devnet…") }
-            runCatching { ProxyClient.requestDevnetAirdrop(addr) }
-                .onSuccess { sig ->
-                    if (_uiState.value.address == addr) {
-                        _uiState.update {
-                            it.copy(walletStatusNote = "✓ +1 SOL Devnet Airdrop (${sig.take(10)}…)")
-                        }
-                        refreshWalletBalances(addr)
-                    }
-                }
-                .onFailure { err ->
-                    if (_uiState.value.address == addr) {
-                        _uiState.update {
-                            it.copy(walletStatusNote = "Devnet faucet busy: ${err.message?.take(60)}")
-                        }
-                    }
-                }
-            _uiState.update { it.copy(isAirdropping = false) }
-        }
-    }
-
     fun selectTab(index: Int) {
         _uiState.update { it.copy(selectedTab = index) }
         if (index == 1 && _uiState.value.splitQuote == null) {
@@ -242,20 +225,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Tab 2: BillSnap (Split) ---
     fun onReceiptPhotoCaptured(bitmap: Bitmap?) {
-        if (bitmap == null) return
+        if (bitmap != null) startReceiptScan { bitmap }
+    }
+
+    fun onReceiptGalleryPhotoSelected(uri: Uri) = startReceiptScan {
+        decodeGalleryPhoto(getApplication<Application>().contentResolver, uri)
+    }
+
+    private fun startReceiptScan(loadPhoto: suspend () -> Bitmap?) {
         cancelReceiptOcr()
         val requestId = ocrSeq
         cancelSplitQuote()
         _uiState.update {
             it.withSplitInputs().copy(
-                splitPhoto = bitmap,
+                splitPhoto = null,
                 splitRawSnippet = "",
                 isReadingSplitReceipt = true,
-                splitOcrBanner = "Reading receipt text on-device with ML Kit OCR…",
+                splitOcrBanner = "Opening receipt photo…",
             )
         }
         ocrJob = viewModelScope.launch {
-            val parsed = ReceiptScanner.scanReceipt(bitmap)
+            val bitmap = readSelectedPhoto(loadPhoto)
+            if (requestId != ocrSeq) return@launch
+            if (bitmap == null) {
+                _uiState.update {
+                    it.copy(isReadingSplitReceipt = false, splitOcrBanner = "Could not open receipt photo.")
+                }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(splitPhoto = bitmap, splitOcrBanner = "Reading receipt text on-device with ML Kit OCR…")
+            }
+            val parsed = try {
+                ReceiptScanner.scanReceipt(bitmap)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ScannedReceipt(null, null, "")
+            }
             if (requestId != ocrSeq) return@launch
 
             val amount = parsed.detectedAmount
@@ -274,6 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.update {
                     it.copy(
+                        splitRawSnippet = parsed.rawSnippet,
                         isReadingSplitReceipt = false,
                         splitOcrBanner = "Could not detect total. Enter the bill amount or pick a sample.",
                     )
@@ -434,7 +442,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val address = _uiState.value.address
                 ?: throw IllegalStateException("Solana wallet not connected")
-            val signerSession = splitSignerSeq
+            val signerSession = signerSeq
             val intent = if (hasWallet) {
                 "Pocket Sense Payback Intent (unpaid) | Pay $usdc USDC to $recipient"
             } else {
@@ -448,10 +456,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val signedPayload = seekerConnect
                 .signMessages(host, listOf(address), listOf(message))
                 .single()
-            val sigB58 = billSplitSignature(message, signedPayload)
+            val sigB58 = encodeDetachedMessageSignature(message, signedPayload)
 
             if (splitSeq == quoteRequestId && splitRecipientSeq == recipientRevision &&
-                splitSignerSeq == signerSession && _uiState.value.address == address
+                signerSeq == signerSession && _uiState.value.address == address
             ) {
                 _uiState.update {
                     it.copy(lastSplitReceipt = "Signer: $address\nSignature (Base58): $sigB58\nSigned message (UTF-8):\n$intentMsg")
@@ -463,6 +471,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Tab 1: CoinLens ---
     fun openTradeSheet(asset: LensAsset, side: TradeSide) {
+        val state = _uiState.value
+        if (state.isScanning || state.scannedAsset != asset) return
         if (!asset.hasValidTradeData) {
             _uiState.update {
                 it.copy(message = "Cannot sign intent: valid price or mint data is unavailable.")
@@ -487,20 +497,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPhotoCaptured(bitmap: Bitmap?) {
-        if (bitmap == null) return
+        if (bitmap != null) startLensPhotoScan { bitmap }
+    }
+
+    fun onLensGalleryPhotoSelected(uri: Uri) = startLensPhotoScan {
+        decodeGalleryPhoto(getApplication<Application>().contentResolver, uri)
+    }
+
+    private fun startLensPhotoScan(loadPhoto: suspend () -> Bitmap?) {
         scanJob?.cancel()
         val requestId = ++scanSeq
         scanJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    capturedPhoto = bitmap,
-                    isScanning = true,
-                    scanError = null,
-                    visionBanner = "Analyzing photo on-device with AI Vision…",
+                it.startLensScan().copy(
+                    capturedPhoto = null,
+                    visionBanner = null,
                     visionUnrecognized = false,
                     detectedLabels = emptyList(),
-                    lastReceipt = null,
                 )
+            }
+            val bitmap = readSelectedPhoto(loadPhoto)
+            if (requestId != scanSeq) return@launch
+            if (bitmap == null) {
+                _uiState.update { it.copy(isScanning = false, visionBanner = "Could not open the selected photo.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(capturedPhoto = bitmap, visionBanner = "Analyzing photo on-device with AI Vision…")
             }
             try {
                 val labels = ObjectDetector.detectLabels(bitmap)
@@ -543,6 +566,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun readSelectedPhoto(loadPhoto: suspend () -> Bitmap?): Bitmap? =
+        try {
+            loadPhoto()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
     fun onSelectDetectedLabel(label: DetectedLabel) {
         _uiState.update {
             it.copy(
@@ -562,6 +594,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun executeScanInternal(query: String, requestId: Long) {
+        if (requestId != scanSeq) return
+        _uiState.update { it.startLensScan() }
         if (FeatureFlags.PROXY_BASE_URL.isBlank()) {
             if (requestId == scanSeq) {
                 _uiState.update {
@@ -574,7 +608,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        _uiState.update { it.copy(isScanning = true, scanError = null, lastReceipt = null) }
         try {
             val asset = ProxyClient.scanAsset(query)
             if (requestId != scanSeq) return
@@ -606,11 +639,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         slippagePercent: Double,
     ) = host.lifecycleScope.launch {
         perform {
+            val state = _uiState.value
+            if (state.isScanning || state.scannedAsset != asset ||
+                state.pendingOrderAsset != asset || state.pendingOrderSide != side
+            ) return@perform null
+
             val livePrice = asset.priceUsd
             if (!asset.hasValidTradeData || livePrice == null) {
                 throw IllegalStateException("Valid live price or mint address is required")
             }
-            if (inputAmount <= 0.0) {
+            if (!inputAmount.isFinite() || inputAmount <= 0.0) {
                 throw IllegalArgumentException("Please enter an amount greater than 0")
             }
 
@@ -620,6 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val address = _uiState.value.address
                 ?: throw IllegalStateException("Solana wallet not connected")
 
+            val walletSession = signerSeq
             val portfolio = portfolioStore.get(activeChain, address)
             val sym = asset.symbol.uppercase()
             val usdAmount: Double
@@ -640,14 +679,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 usdAmount = tokenAmount * livePrice
             }
 
+            check(tokenAmount.isFinite() && usdAmount.isFinite() && slippagePercent.isFinite()) {
+                "Cannot sign an intent with invalid amounts or slippage."
+            }
             val actionVerb = if (side == TradeSide.BUY) "BUY_INTENT" else "SELL_INTENT"
-            val intentText =
-                "Pocket Sense $actionVerb (Off-chain signed, no funds moved) | ${"%.4f".format(tokenAmount)} $sym ($${"%.2f".format(usdAmount)} Paper USDC) | Slippage: ${slippagePercent}% | Mint: ${asset.mint} | Data by CoinGecko"
+            val tokenText = String.format(Locale.US, "%.4f", tokenAmount)
+            val usdText = String.format(Locale.US, "%.2f", usdAmount)
+            val intentText = "Pocket Sense $actionVerb (Off-chain signed, no funds moved) | " +
+                "$tokenText $sym ($${usdText} Paper USDC) | Slippage: ${slippagePercent}% | " +
+                "Mint: ${asset.mint} | Data by CoinGecko"
 
-            val signature = seekerConnect
-                .signMessages(host, listOf(address), listOf(intentText.encodeToByteArray()))
+            val message = intentText.encodeToByteArray()
+            val signedPayload = seekerConnect
+                .signMessages(host, listOf(address), listOf(message))
                 .single()
-            val sigB58 = Base58.encodeToString(signature)
+            val sigB58 = encodeDetachedMessageSignature(message, signedPayload)
+            if (signerSeq != walletSession || _uiState.value.address != address) return@perform null
 
             val receipt = SignedOrderReceipt(
                 side = side,
@@ -678,10 +725,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun perform(action: suspend () -> String?) {
+        if (_uiState.value.isLoading) return
         _uiState.update { it.copy(isLoading = true, message = null) }
         try {
             val message = action()
             _uiState.update { it.copy(message = message) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SeekerConnectException) {
             _uiState.update { it.copy(message = "Signing cancelled or failed: ${e.code}") }
         } catch (e: Exception) {

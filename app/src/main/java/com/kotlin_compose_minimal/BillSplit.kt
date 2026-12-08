@@ -7,7 +7,6 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private val billAmountPattern = Regex("""\d*[.,]?\d*""")
-private const val SOLANA_SIGNATURE_SIZE = 64
 
 internal fun isSolanaWalletAddress(address: String): Boolean {
     val trimmed = address.trim()
@@ -55,16 +54,3 @@ internal fun billSplitUsdcAmount(amount: Double?): String? =
         ?.takeIf { it.signum() > 0 }
         ?.stripTrailingZeros()
         ?.toPlainString()
-
-
-// MWA returns the message followed by its signature. Some wallets return only the signature.
-internal fun billSplitSignature(message: ByteArray, signedPayload: ByteArray): String {
-    if (signedPayload.size == SOLANA_SIGNATURE_SIZE) return Base58.encodeToString(signedPayload)
-
-    val signatureOffset = signedPayload.size - SOLANA_SIGNATURE_SIZE
-    check(signatureOffset == message.size &&
-        signedPayload.copyOfRange(0, signatureOffset).contentEquals(message)
-    ) { "The wallet returned a different signed message." }
-
-    return Base58.encodeToString(signedPayload.copyOfRange(signatureOffset, signedPayload.size))
-}

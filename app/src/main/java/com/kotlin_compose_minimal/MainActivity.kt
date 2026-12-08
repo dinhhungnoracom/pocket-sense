@@ -4,8 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,8 +113,7 @@ class MainActivity : ComponentActivity() {
                 val lensGalleryLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.GetContent()
                 ) { uri ->
-                    uri?.let { decodeBitmapFromUri(this@MainActivity, it) }
-                        ?.let { viewModel.onPhotoCaptured(it) }
+                    uri?.let(viewModel::onLensGalleryPhotoSelected)
                 }
 
                 val receiptCameraLauncher = rememberLauncherForActivityResult(
@@ -127,8 +125,7 @@ class MainActivity : ComponentActivity() {
                 val receiptGalleryLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.GetContent()
                 ) { uri ->
-                    uri?.let { decodeBitmapFromUri(this@MainActivity, it) }
-                        ?.let { viewModel.onReceiptPhotoCaptured(it) }
+                    uri?.let(viewModel::onReceiptGalleryPhotoSelected)
                 }
 
                 Scaffold(
@@ -177,7 +174,6 @@ class MainActivity : ComponentActivity() {
                             onConnect = { viewModel.connect(this@MainActivity) },
                             onDisconnect = { viewModel.disconnect() },
                             onRefreshWallet = { viewModel.refreshWalletBalances() },
-                            onAirdropSol = { viewModel.requestDevnetAirdrop() },
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -320,9 +316,11 @@ private fun PocketSenseHeader(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onRefreshWallet: () -> Unit,
-    onAirdropSol: () -> Unit,
 ) {
     var langMenuExpanded by remember { mutableStateOf(false) }
+    var faucetError by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -524,13 +522,17 @@ private fun PocketSenseHeader(
                         }
 
                         Surface(
-                            onClick = { if (!state.isAirdropping) onAirdropSol() },
+                            onClick = {
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Devnet wallet", state.address))
+                                faucetError = runCatching { uriHandler.openUri("https://faucet.solana.com/") }.isFailure
+                            },
                             shape = RoundedCornerShape(10.dp),
                             color = SolanaPurple.copy(alpha = 0.22f),
                             border = BorderStroke(1.dp, SolanaPurple.copy(alpha = 0.6f)),
                         ) {
                             Text(
-                                text = if (state.isAirdropping) "…" else "💧 +1 SOL",
+                                text = "Devnet Faucet",
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFE3CCFF),
@@ -564,6 +566,14 @@ private fun PocketSenseHeader(
                                 }
                             }
                         }
+                    }
+
+                    if (faucetError) {
+                        Text(
+                            "Could not open the Devnet faucet. Your wallet address was copied.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CautionAmber,
+                        )
                     }
 
                     state.walletStatusNote?.let { note ->
@@ -651,6 +661,12 @@ private fun LensTabScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
+
+                if (state.capturedPhoto == null) {
+                    state.visionBanner?.let { banner ->
+                        Text(banner, style = MaterialTheme.typography.bodySmall, color = CautionAmber)
+                    }
+                }
 
                 state.capturedPhoto?.let { bmp ->
                     val frameColor = if (state.visionUnrecognized) CautionAmber else SolanaMint
@@ -1642,12 +1658,6 @@ private fun formatTokenQty(qty: Double): String = when {
     qty > 0 -> String.format(Locale.US, "%.6f", qty)
     else -> "0"
 }
-
-private fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = runCatching {
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream)
-    }
-}.getOrNull()
 
 private fun formatCompactUsd(amount: Double): String = when {
     amount >= 1_000_000_000 -> String.format(Locale.US, "$%.2fB", amount / 1_000_000_000)

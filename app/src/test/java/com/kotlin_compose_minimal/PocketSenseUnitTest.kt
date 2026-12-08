@@ -137,6 +137,30 @@ class PocketSenseUnitTest {
     }
 
     @Test
+    fun receiptDoesNotUseCashWhenTheTotalAmountIsMissing() {
+        val boxes = listOf(
+            OcrLineBox("Tổng thanh toán", centerY = 100f, height = 34f, left = 40f),
+            OcrLineBox("Tiền mặt", centerY = 130f, height = 28f, left = 40f),
+            OcrLineBox("201.000đ", centerY = 130f, height = 28f, left = 410f),
+        )
+
+        val parsed = ReceiptScanner.parseReceiptBoxes(boxes)
+        assertNull(parsed.detectedAmount)
+        assertEquals("Tổng thanh toán", parsed.rawSnippet)
+        assertNull(ReceiptScanner.parseReceiptText("Subtotal 8.00 USD\nTotal\nCash 20.00 USD").detectedAmount)
+    }
+
+    @Test
+    fun startingALensScanRemovesPreviousTradeActions() {
+        val asset = ProxyClient.parseLensAssetJson(JSONObject("""{"symbol":"SOL","mint":"So11111111111111111111111111111111111111112","priceUsd":10}"""))
+        val updated = WalletUiState(scannedAsset = asset, pendingOrderAsset = asset).startLensScan()
+
+        assertTrue(updated.isScanning)
+        assertNull(updated.scannedAsset)
+        assertNull(updated.pendingOrderAsset)
+    }
+
+    @Test
     fun splitQuoteWithMissingRatesIsMarkedInvalid() {
         val sparse = JSONObject(
             """
@@ -226,10 +250,10 @@ class PocketSenseUnitTest {
         val message = "Pocket Sense IOU for Minh".encodeToByteArray()
         val signature = ByteArray(64) { it.toByte() }
 
-        assertArrayEquals(signature, Base58.decode(billSplitSignature(message, message + signature)))
-        assertArrayEquals(signature, Base58.decode(billSplitSignature(message, signature)))
+        assertArrayEquals(signature, Base58.decode(encodeDetachedMessageSignature(message, message + signature)))
+        assertArrayEquals(signature, Base58.decode(encodeDetachedMessageSignature(message, signature)))
         assertThrows(IllegalStateException::class.java) {
-            billSplitSignature(message, "different message".encodeToByteArray() + signature)
+            encodeDetachedMessageSignature(message, "different message".encodeToByteArray() + signature)
         }
     }
 

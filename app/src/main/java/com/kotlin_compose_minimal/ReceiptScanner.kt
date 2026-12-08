@@ -64,7 +64,8 @@ object ReceiptScanner {
         val currency = detectCurrency(fullText)
 
         // 1. Tìm dòng nhãn Tổng tiền (loại trừ tiêu đề "HÓA ĐƠN THANH TOÁN", "Subtotal", "Tiền mặt", "Trả lại")
-        val totalLabelBox = boxes.lastOrNull { isTotalLabelLine(it.text) }
+        val totalLabelBox = boxes.lastOrNull { isTotalLabelLine(it.text) && !isLineItemAmount(it.text) }
+            ?: boxes.lastOrNull { isTotalLabelLine(it.text) }
 
         if (totalLabelBox != null) {
             // 1a. Nếu số tiền nằm ngay trên cùng dòng với nhãn
@@ -73,12 +74,12 @@ object ReceiptScanner {
             }
 
             // 1b. Tìm con số nằm cùng hàng ngang (cột bên phải) với nhãn "Tổng thanh toán"
-            val rowTolerance = totalLabelBox.height * 1.6f
+            val rowTolerance = totalLabelBox.height * 0.65f
             val sameRowCandidates = boxes
                 .filter { other ->
-                    other !== totalLabelBox &&
+                    other.left > totalLabelBox.left &&
                         abs(other.centerY - totalLabelBox.centerY) <= rowTolerance &&
-                        !isNonMoneyLine(other.text)
+                        !isNonMoneyLine(other.text) && !isCashOrChangeLine(other.text)
                 }
                 .sortedBy { abs(it.centerY - totalLabelBox.centerY) }
 
@@ -91,6 +92,9 @@ object ReceiptScanner {
                     )
                 }
             }
+
+            // A recognized total label without a matching amount needs manual input.
+            return ScannedReceipt(null, currency, totalLabelBox.text)
         }
 
         // 2. Fallback: chỉ xét các dòng hợp lệ (bỏ qua SĐT, Số hóa đơn, Pass wifi, Tiền mặt, Trả lại khách)
@@ -104,12 +108,13 @@ object ReceiptScanner {
         val lines = raw.lines().map { it.trim() }.filter { it.isNotBlank() }
 
         // Ưu tiên dòng chứa nhãn Tổng tiền và có số tiền trên cùng dòng
-        val totalLine = lines.lastOrNull { isTotalLabelLine(it) }
-        val fromTotalLine = totalLine?.let { extractMoneyCandidates(it).maxOrNull() }
-        if (fromTotalLine != null) {
+        val totalLine = lines.lastOrNull { isTotalLabelLine(it) && !isLineItemAmount(it) }
+            ?: lines.lastOrNull { isTotalLabelLine(it) }
+        if (totalLine != null) {
+            val fromTotalLine = extractMoneyCandidates(totalLine).maxOrNull()
             return ScannedReceipt(
                 detectedAmount = fromTotalLine,
-                detectedCurrency = resolveCurrency(currency, fromTotalLine),
+                detectedCurrency = fromTotalLine?.let { resolveCurrency(currency, it) } ?: currency,
                 rawSnippet = totalLine,
             )
         }
@@ -167,6 +172,11 @@ object ReceiptScanner {
             l.contains("TOTAL") ||
             l.contains("AMOUNT DUE") ||
             l.contains("GRAND TOTAL")
+    }
+
+    private fun isLineItemAmount(line: String): Boolean {
+        val upper = line.uppercase()
+        return upper.contains("THÀNH TIỀN") || upper.contains("THANH TIEN")
     }
 
     private fun isCashOrChangeLine(line: String): Boolean {

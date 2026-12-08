@@ -89,13 +89,6 @@ object ProxyClient {
             )
         }
 
-    suspend fun requestDevnetAirdrop(address: String): String = withContext(Dispatchers.IO) {
-        val encoded = URLEncoder.encode(address.trim(), "UTF-8")
-        val body = httpGet("${FeatureFlags.PROXY_BASE_URL}/api/wallet/$encoded/airdrop")
-        val json = JSONObject(body)
-        json.optString("signature", "")
-    }
-
     suspend fun fetchSplitQuote(
         amount: Double,
         currency: String,

@@ -49,23 +49,35 @@ object QrCodeHelper {
         bmp
     }.getOrNull()
 
-    fun saveQrToGallery(context: Context, bitmap: Bitmap, fileName: String = "PocketSense_QR_${System.currentTimeMillis()}.png"): Boolean =
-        runCatching {
-            val resolver = context.contentResolver
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PocketSense")
-                }
+    fun saveQrToGallery(context: Context, bitmap: Bitmap): Boolean {
+        val resolver = context.contentResolver
+        val pending = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "PocketSense_QR_${System.currentTimeMillis()}.png")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            if (pending) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PocketSense")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val imageUri: Uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                ?: return false
-            resolver.openOutputStream(imageUri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            true
+        }
+
+        val uri = runCatching {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+        }.getOrNull() ?: return false
+        val saved = runCatching {
+            writeQr(context, uri, bitmap) && (!pending || resolver.update(
+                uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null,
+            ) > 0)
         }.getOrDefault(false)
+        if (!saved) runCatching { resolver.delete(uri, null, null) }
+        return saved
+    }
+
+    fun writeQr(context: Context, uri: Uri, bitmap: Bitmap): Boolean = runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        } == true
+    }.getOrDefault(false)
 
     fun shareText(context: Context, title: String, text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {

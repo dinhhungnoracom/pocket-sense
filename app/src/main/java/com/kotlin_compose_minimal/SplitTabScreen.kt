@@ -578,6 +578,7 @@ private fun CollectFromFriendsSection(
         return
     }
 
+    val averageUsdc = billSplitUsdcAmount(quote?.perPersonUsdc)
     val solanaPayUri = remember(walletAddress, quote) {
         quote?.let {
             QrCodeHelper.buildSolanaPayUri(
@@ -615,7 +616,13 @@ private fun CollectFromFriendsSection(
                 color = SolanaMint,
             )
 
-            qrBitmap?.let { bmp ->
+            if (qrBitmap != null && averageUsdc != null) {
+                Text(
+                    text = "This QR requests $averageUsdc USDC, the average per person.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                )
                 Box(
                     modifier = Modifier
                         .size(190.dp)
@@ -625,11 +632,17 @@ private fun CollectFromFriendsSection(
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = qrBitmap.asImageBitmap(),
                         contentDescription = "Solana Pay QR Code",
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                Text(
+                    text = "On Android, swipe down twice, tap Scan QR code in Quick Settings, then open the result in your wallet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                )
             }
 
             Surface(

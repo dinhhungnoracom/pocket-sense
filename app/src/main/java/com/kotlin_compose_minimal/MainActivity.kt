@@ -111,6 +111,13 @@ class MainActivity : ComponentActivity() {
                     viewModel.onPhotoCaptured(bitmap)
                 }
 
+                val lensGalleryLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.GetContent()
+                ) { uri ->
+                    uri?.let { decodeBitmapFromUri(this@MainActivity, it) }
+                        ?.let { viewModel.onPhotoCaptured(it) }
+                }
+
                 val receiptCameraLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.TakePicturePreview()
                 ) { bitmap ->
@@ -180,6 +187,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 strings = strings,
                                 onOpenCamera = { cameraLauncher.launch(null) },
+                                onPickPhoto = { lensGalleryLauncher.launch("image/*") },
                                 onScanQuery = { viewModel.scanAsset(it) },
                                 onSelectDetectedLabel = { viewModel.onSelectDetectedLabel(it) },
                                 onOpenTradeSheet = { asset, side ->
@@ -578,6 +586,7 @@ private fun LensTabScreen(
     state: WalletUiState,
     strings: AppStrings,
     onOpenCamera: () -> Unit,
+    onPickPhoto: () -> Unit,
     onScanQuery: (String) -> Unit,
     onSelectDetectedLabel: (DetectedLabel) -> Unit,
     onOpenTradeSheet: (LensAsset, TradeSide) -> Unit,
@@ -705,21 +714,42 @@ private fun LensTabScreen(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.horizontalGradient(listOf(SolanaPurple, SolanaMint)))
-                        .clickable { onOpenCamera() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = strings.openCameraBtn,
-                        color = Color(0xFF061310),
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.horizontalGradient(listOf(SolanaPurple, SolanaMint)))
+                            .clickable { onOpenCamera() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = strings.openCameraBtn,
+                            color = Color(0xFF061310),
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onPickPhoto,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SolanaMint.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp),
+                        modifier = Modifier.weight(0.7f),
+                    ) {
+                        Text(
+                            text = "🖼️ Photo",
+                            color = SolanaMint,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
 
                 Row(

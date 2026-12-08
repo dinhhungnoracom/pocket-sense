@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -109,6 +111,19 @@ class MainActivity : ComponentActivity() {
                     viewModel.onPhotoCaptured(bitmap)
                 }
 
+                val receiptCameraLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.TakePicturePreview()
+                ) { bitmap ->
+                    viewModel.onReceiptPhotoCaptured(bitmap)
+                }
+
+                val receiptGalleryLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.GetContent()
+                ) { uri ->
+                    uri?.let { decodeBitmapFromUri(this@MainActivity, it) }
+                        ?.let { viewModel.onReceiptPhotoCaptured(it) }
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = ObsidianBg,
@@ -171,10 +186,24 @@ class MainActivity : ComponentActivity() {
                                     viewModel.openTradeSheet(asset, side)
                                 },
                             )
-                            1 -> PhasePlaceholderScreen(
-                                title = strings.splitPhaseTitle,
-                                description = strings.splitPhaseDesc,
-                                buttonText = strings.comingNextPhase,
+                            1 -> SplitTabScreen(
+                                state = state,
+                                onSnapReceipt = { receiptCameraLauncher.launch(null) },
+                                onUploadReceiptPhoto = { receiptGalleryLauncher.launch("image/*") },
+                                onApplySampleReceipt = { amt, cur, ppl ->
+                                    viewModel.applySampleReceipt(amt, cur, ppl)
+                                },
+                                onAmountChange = { viewModel.updateSplitAmount(it) },
+                                onSelectCurrency = { viewModel.updateSplitCurrency(it) },
+                                onChangePeople = { viewModel.updateSplitPeople(it) },
+                                onSelectToken = { viewModel.updateSplitToken(it) },
+                                onSelectRole = { viewModel.updateSplitRole(it) },
+                                onSelectRecipientStatus = { viewModel.updateRecipientWalletStatus(it) },
+                                onFriendWalletChange = { viewModel.updateFriendWalletAddress(it) },
+                                onFriendNameChange = { viewModel.updateFriendName(it) },
+                                onRefreshQuote = { viewModel.fetchSplitQuote() },
+                                onConnectWallet = { viewModel.connect(this@MainActivity) },
+                                onSignSplitAction = { viewModel.signSplitIntent(this@MainActivity) },
                             )
                             else -> PhasePlaceholderScreen(
                                 title = strings.pulsePhaseTitle,
@@ -1583,6 +1612,12 @@ private fun formatTokenQty(qty: Double): String = when {
     qty > 0 -> String.format(Locale.US, "%.6f", qty)
     else -> "0"
 }
+
+private fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream)
+    }
+}.getOrNull()
 
 private fun formatCompactUsd(amount: Double): String = when {
     amount >= 1_000_000_000 -> String.format(Locale.US, "$%.2fB", amount / 1_000_000_000)

@@ -56,6 +56,23 @@ data class LensAsset(
         get() = priceUsd != null && priceUsd > 0.0 && mint.isNotBlank()
 }
 
+data class SplitQuote(
+    val totalFiat: Double,
+    val currency: String,
+    val people: Int,
+    val perPersonFiat: Double,
+    val perPersonUsdc: Double?,
+    val tokenSymbol: String,
+    val tokenPriceInFiat: Double?,
+    val perPersonTokenAmount: Double?,
+    val attribution: String,
+    val fetchedAtMs: Long = System.currentTimeMillis(),
+) {
+    val hasValidQuote: Boolean
+        get() = perPersonUsdc != null && perPersonUsdc > 0.0 &&
+            perPersonTokenAmount != null && perPersonTokenAmount > 0.0
+}
+
 object ProxyClient {
     private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
 
@@ -77,6 +94,37 @@ object ProxyClient {
         val body = httpGet("${FeatureFlags.PROXY_BASE_URL}/api/wallet/$encoded/airdrop")
         val json = JSONObject(body)
         json.optString("signature", "")
+    }
+
+    suspend fun fetchSplitQuote(
+        amount: Double,
+        currency: String,
+        people: Int,
+        tokenSymbol: String,
+    ): SplitQuote = withContext(Dispatchers.IO) {
+        val url = "${FeatureFlags.PROXY_BASE_URL}/api/split/quote" +
+            "?amount=$amount&currency=${URLEncoder.encode(currency, "UTF-8")}" +
+            "&people=$people&token=${URLEncoder.encode(tokenSymbol, "UTF-8")}"
+        val body = httpGet(url)
+        parseSplitQuoteJson(JSONObject(body))
+    }
+
+    internal fun parseSplitQuoteJson(
+        json: JSONObject,
+        nowMs: Long = System.currentTimeMillis(),
+    ): SplitQuote {
+        return SplitQuote(
+            totalFiat = json.optDouble("totalFiat", 0.0),
+            currency = json.optString("currency", "USD"),
+            people = json.optInt("people", 2),
+            perPersonFiat = json.optDouble("perPersonFiat", 0.0),
+            perPersonUsdc = json.optPositiveDoubleOrNull("perPersonUsdc"),
+            tokenSymbol = json.optString("tokenSymbol", "SOL"),
+            tokenPriceInFiat = json.optPositiveDoubleOrNull("tokenPriceInFiat"),
+            perPersonTokenAmount = json.optPositiveDoubleOrNull("perPersonTokenAmount"),
+            attribution = json.optString("attribution", "Data powered by CoinGecko"),
+            fetchedAtMs = nowMs,
+        )
     }
 
     suspend fun fetchPresets(): List<PresetToken> = withContext(Dispatchers.IO) {

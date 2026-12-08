@@ -23,6 +23,10 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
+
+enum class SplitRole { I_PAID_COLLECT, FRIEND_PAID_PAYBACK }
+enum class RecipientWalletStatus { HAS_WALLET, NO_WALLET_YET }
 
 data class WalletUiState(
     val chain: String = "solana:devnet",
@@ -31,12 +35,11 @@ data class WalletUiState(
     val isRefreshingWallet: Boolean = false,
     val isAirdropping: Boolean = false,
     val walletStatusNote: String? = null,
-    // Số dư thật on-chain (Solana Devnet RPC)
     val onChainSolBalance: Double? = null,
     val solPriceUsd: Double? = null,
-    // Danh mục mô phỏng (tách riêng theo địa chỉ ví và mint)
     val paperPortfolio: WalletPaperPortfolio = WalletPaperPortfolio(),
     val message: String? = null,
+    // Tab 1: CoinLens
     val isScanning: Boolean = false,
     val scanError: String? = null,
     val presets: List<PresetToken> = emptyList(),
@@ -45,12 +48,46 @@ data class WalletUiState(
     val detectedLabels: List<DetectedLabel> = emptyList(),
     val visionBanner: String? = null,
     val visionUnrecognized: Boolean = false,
+    // Tab 2: BillSnap (Split)
+    val splitBillAmount: String = "240000",
+    val splitCurrency: String = "VND",
+    val splitPeople: Int = 4,
+    val splitTokenSymbol: String = "SOL",
+    val splitRole: SplitRole = SplitRole.I_PAID_COLLECT,
+    val recipientWalletStatus: RecipientWalletStatus = RecipientWalletStatus.HAS_WALLET,
+    val friendWalletAddress: String = "",
+    val friendName: String = "",
+    val splitQuote: SplitQuote? = null,
+    val isFetchingSplitQuote: Boolean = false,
+    val splitError: String? = null,
+    val splitPhoto: Bitmap? = null,
+    val splitOcrBanner: String? = null,
+    val splitRawSnippet: String = "",
+    val isReadingSplitReceipt: Boolean = false,
+    val lastSplitReceipt: String? = null,
+    // Navigation & Sheets
     val selectedTab: Int = 0,
     val language: AppLanguage = AppLanguage.EN,
     val pendingOrderAsset: LensAsset? = null,
     val pendingOrderSide: TradeSide = TradeSide.BUY,
     val lastReceipt: SignedOrderReceipt? = null,
 ) {
+    internal fun withSplitInputs(
+        amount: String = splitBillAmount,
+        currency: String = splitCurrency,
+        people: Int = splitPeople,
+        token: String = splitTokenSymbol,
+    ): WalletUiState = copy(
+        splitBillAmount = amount,
+        splitCurrency = currency,
+        splitPeople = people,
+        splitTokenSymbol = token,
+        splitQuote = null,
+        lastSplitReceipt = null,
+        isFetchingSplitQuote = false,
+        splitError = null,
+    )
+
     fun paperHoldingForMint(mint: String): Double =
         paperPortfolio.holdingForMint(mint)
 }
@@ -74,11 +111,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(WalletUiState(chain = activeChain))
     val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
 
-    // Chống race condition khi quét liên tiếp hoặc đổi ví nhanh
     private var scanJob: Job? = null
     private var scanSeq: Long = 0L
     private var walletBalanceJob: Job? = null
     private var walletSeq: Long = 0L
+    private var splitQuoteJob: Job? = null
+    private var splitSeq: Long = 0L
+    private var ocrJob: Job? = null
+    private var ocrSeq: Long = 0L
+    private var splitRecipientSeq: Long = 0L
+    private var splitSignerSeq: Long = 0L
 
     init {
         seekerConnect.authorization
@@ -95,9 +137,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prevAddr = _uiState.value.address
         if (newAddr == prevAddr && _uiState.value.onChainSolBalance != null) return
 
-        // Hủy mọi request tải số dư cũ của ví trước đó
         walletBalanceJob?.cancel()
         walletSeq++
+        if (newAddr != prevAddr) ++splitSignerSeq
 
         val portfolioForWallet = portfolioStore.get(activeChain, newAddr)
         _uiState.update {
@@ -108,6 +150,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isRefreshingWallet = false,
                 paperPortfolio = portfolioForWallet,
                 lastReceipt = null,
+                lastSplitReceipt = null,
                 pendingOrderAsset = null,
                 message = null,
             )
@@ -188,12 +231,237 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(index: Int) {
         _uiState.update { it.copy(selectedTab = index) }
+        if (index == 1 && _uiState.value.splitQuote == null) {
+            fetchSplitQuote()
+        }
     }
 
     fun setLanguage(language: AppLanguage) {
         _uiState.update { it.copy(language = language) }
     }
 
+    // --- Tab 2: BillSnap (Split) ---
+    fun onReceiptPhotoCaptured(bitmap: Bitmap?) {
+        if (bitmap == null) return
+        cancelReceiptOcr()
+        val requestId = ocrSeq
+        cancelSplitQuote()
+        _uiState.update {
+            it.withSplitInputs().copy(
+                splitPhoto = bitmap,
+                splitRawSnippet = "",
+                isReadingSplitReceipt = true,
+                splitOcrBanner = "Reading receipt text on-device with ML Kit OCR…",
+            )
+        }
+        ocrJob = viewModelScope.launch {
+            val parsed = ReceiptScanner.scanReceipt(bitmap)
+            if (requestId != ocrSeq) return@launch
+
+            val amount = parsed.detectedAmount
+            if (amount != null) {
+                val format = if (amount % 1.0 == 0.0) "%.0f" else "%.2f"
+                val formattedAmount = String.format(Locale.US, format, amount)
+                _uiState.update {
+                    val currency = parsed.detectedCurrency ?: it.splitCurrency
+                    it.withSplitInputs(amount = formattedAmount, currency = currency).copy(
+                        splitRawSnippet = parsed.rawSnippet,
+                        isReadingSplitReceipt = false,
+                        splitOcrBanner = "OCR detected $formattedAmount $currency",
+                    )
+                }
+                fetchSplitQuote()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isReadingSplitReceipt = false,
+                        splitOcrBanner = "Could not detect total. Enter the bill amount or pick a sample.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cancelReceiptOcr() {
+        ++ocrSeq
+        ocrJob?.cancel()
+    }
+
+    private fun cancelSplitQuote() {
+        ++splitSeq
+        splitQuoteJob?.cancel()
+    }
+
+    fun applySampleReceipt(amount: String, currency: String, people: Int) {
+        cancelReceiptOcr()
+        cancelSplitQuote()
+        _uiState.update {
+            it.withSplitInputs(amount = amount, currency = currency, people = people).copy(
+                splitPhoto = null,
+                splitRawSnippet = "",
+                splitOcrBanner = null,
+                isReadingSplitReceipt = false,
+            )
+        }
+        fetchSplitQuote()
+    }
+
+    fun updateSplitAmount(amount: String) {
+        updateSplitTotal(amount = amount)
+    }
+
+    fun updateSplitCurrency(currency: String) {
+        updateSplitTotal(currency = currency)
+        fetchSplitQuote()
+    }
+
+    private fun updateSplitTotal(amount: String? = null, currency: String? = null) {
+        cancelReceiptOcr()
+        cancelSplitQuote()
+        _uiState.update {
+            it.withSplitInputs(
+                amount = amount ?: it.splitBillAmount,
+                currency = currency ?: it.splitCurrency,
+            ).copy(
+                splitOcrBanner = null,
+                isReadingSplitReceipt = false,
+            )
+        }
+    }
+
+    fun updateSplitPeople(people: Int) {
+        cancelSplitQuote()
+        _uiState.update { it.withSplitInputs(people = people.coerceIn(2, 12)) }
+        fetchSplitQuote()
+    }
+
+    fun updateSplitToken(symbol: String) {
+        cancelSplitQuote()
+        _uiState.update { it.withSplitInputs(token = symbol) }
+        fetchSplitQuote()
+    }
+
+    fun updateSplitRole(role: SplitRole) {
+        ++splitRecipientSeq
+        _uiState.update { it.copy(splitRole = role, lastSplitReceipt = null) }
+    }
+
+    fun updateRecipientWalletStatus(status: RecipientWalletStatus) {
+        ++splitRecipientSeq
+        _uiState.update { it.copy(recipientWalletStatus = status, lastSplitReceipt = null) }
+    }
+
+    fun updateFriendWalletAddress(addr: String) {
+        ++splitRecipientSeq
+        _uiState.update { it.copy(friendWalletAddress = addr, lastSplitReceipt = null) }
+    }
+
+    fun updateFriendName(name: String) {
+        ++splitRecipientSeq
+        _uiState.update { it.copy(friendName = name, lastSplitReceipt = null) }
+    }
+
+    fun fetchSplitQuote() {
+        val st = _uiState.value
+        if (st.isReadingSplitReceipt) return
+
+        cancelSplitQuote()
+        val requestId = splitSeq
+        _uiState.update { it.withSplitInputs() }
+
+        val amount = parseBillAmount(st.splitBillAmount, st.splitCurrency)?.toDouble()
+        if (amount == null || !amount.isFinite()) {
+            _uiState.update { it.copy(splitError = "Enter a positive amount in valid ${st.splitCurrency} units.") }
+            return
+        }
+        if (FeatureFlags.PROXY_BASE_URL.isBlank()) {
+            _uiState.update { it.copy(splitError = "Release HTTPS proxy URL is not configured.") }
+            return
+        }
+
+        _uiState.update { it.copy(isFetchingSplitQuote = true) }
+        splitQuoteJob = viewModelScope.launch {
+            try {
+                val quote = ProxyClient.fetchSplitQuote(
+                    amount = amount,
+                    currency = st.splitCurrency,
+                    people = st.splitPeople,
+                    tokenSymbol = st.splitTokenSymbol,
+                )
+                if (requestId == splitSeq) {
+                    val matches = quote.totalFiat == amount && quote.currency == st.splitCurrency &&
+                        quote.people == st.splitPeople && quote.tokenSymbol == st.splitTokenSymbol
+                    _uiState.update {
+                        if (matches) it.copy(splitQuote = quote)
+                        else it.copy(splitError = "Quote does not match the current bill. Request a new quote.")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (requestId == splitSeq) {
+                    _uiState.update { it.copy(splitError = e.message ?: "Failed to fetch split quote") }
+                }
+            } finally {
+                if (requestId == splitSeq) {
+                    _uiState.update { it.copy(isFetchingSplitQuote = false) }
+                }
+            }
+        }
+    }
+
+    fun signSplitIntent(host: ComponentActivity) = host.lifecycleScope.launch {
+        if (_uiState.value.isLoading || _uiState.value.splitRole != SplitRole.FRIEND_PAID_PAYBACK) return@launch
+
+        perform {
+            val st = _uiState.value
+            val quote = st.splitQuote
+            val usdc = billSplitUsdcAmount(quote?.perPersonUsdc)
+            if (quote == null || usdc == null) {
+                throw IllegalStateException("A current USDC quote is required before signing.")
+            }
+
+            val hasWallet = st.recipientWalletStatus == RecipientWalletStatus.HAS_WALLET
+            val recipient = st.friendWalletAddress.trim()
+            if (hasWallet && !isSolanaWalletAddress(recipient)) {
+                throw IllegalArgumentException("Please enter a valid Solana recipient address.")
+            }
+
+            val quoteRequestId = splitSeq
+            val recipientRevision = splitRecipientSeq
+            if (st.address == null) seekerConnect.connect(host)
+            if (splitSeq != quoteRequestId || splitRecipientSeq != recipientRevision) return@perform null
+
+            val address = _uiState.value.address
+                ?: throw IllegalStateException("Solana wallet not connected")
+            val signerSession = splitSignerSeq
+            val intent = if (hasWallet) {
+                "Pocket Sense Payback Intent (unpaid) | Pay $usdc USDC to $recipient"
+            } else {
+                val friendLabel = st.friendName.trim().ifBlank { "Friend" }
+                "Pocket Sense Payment IOU (unpaid) | I owe $friendLabel $usdc USDC"
+            }
+            val intentMsg = "$intent | Network: Solana Devnet | Signer: $address | " +
+                "Bill: ${quote.totalFiat} ${quote.currency} ÷ ${quote.people} | Off-chain signature. No funds moved. | Data by CoinGecko"
+
+            val message = intentMsg.encodeToByteArray()
+            val signedPayload = seekerConnect
+                .signMessages(host, listOf(address), listOf(message))
+                .single()
+            val sigB58 = billSplitSignature(message, signedPayload)
+
+            if (splitSeq == quoteRequestId && splitRecipientSeq == recipientRevision &&
+                splitSignerSeq == signerSession && _uiState.value.address == address
+            ) {
+                _uiState.update {
+                    it.copy(lastSplitReceipt = "Signer: $address\nSignature (Base58): $sigB58\nSigned message (UTF-8):\n$intentMsg")
+                }
+            }
+            null
+        }
+    }
+
+    // --- Tab 1: CoinLens ---
     fun openTradeSheet(asset: LensAsset, side: TradeSide) {
         if (!asset.hasValidTradeData) {
             _uiState.update {
@@ -391,7 +659,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 signature = sigB58,
             )
 
-            // Chỉ cập nhật danh mục mô phỏng sau khi ví ký thành công (hủy ký -> không đổi số dư)
             val updatedPortfolio = portfolioStore.recordSignedIntent(activeChain, address, receipt)
             if (_uiState.value.address == address) {
                 _uiState.update {

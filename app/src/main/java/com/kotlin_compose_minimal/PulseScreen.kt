@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,7 +74,9 @@ import java.util.Date
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PulseScreen(state: WalletUiState, viewModel: MainViewModel) {
@@ -90,6 +95,7 @@ internal fun PulseScreen(state: WalletUiState, viewModel: MainViewModel) {
     var playing by remember(replayId) { mutableStateOf(false) }
     var demoFrames by remember(mint) { mutableStateOf<List<PulseFrame>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
+    var showTokenPicker by remember { mutableStateOf(false) }
     var eject by remember(mint, demo) { mutableFloatStateOf(0f) }
     val displayed = when {
         simulatedDump -> PulseSnapshot.dumpDemo
@@ -112,6 +118,10 @@ internal fun PulseScreen(state: WalletUiState, viewModel: MainViewModel) {
         bpm == null -> TextSecondary
         bpm >= 90 -> CautionAmber
         else -> SolanaMint
+    }
+
+    if (showTokenPicker) {
+        PulseTokenPicker(viewModel, onDismiss = { showTokenPicker = false })
     }
 
     LaunchedEffect(resumed, mint, refresh) {
@@ -154,10 +164,9 @@ internal fun PulseScreen(state: WalletUiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("RugPulse", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-        Text("Solana mainnet pool signals for tokens scanned in CoinLens.", color = TextSecondary)
-        if (state.pulseTokens.isEmpty()) {
-            Text("Scan a Solana token in Lens to start a watchlist.", color = TextSecondary)
-        } else {
+        Text("Solana mainnet pool signals for your watchlist.", color = TextSecondary)
+        TextButton(onClick = { showTokenPicker = true }) { Text("Add token") }
+        if (state.pulseTokens.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,6 +275,84 @@ internal fun PulseScreen(state: WalletUiState, viewModel: MainViewModel) {
         )
         if (mint != null) PulseHapticSettings(settings, viewModel::updatePulseSettings)
     }
+}
+
+@Composable
+private fun PulseTokenPicker(viewModel: MainViewModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var mintInput by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<LensAsset?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+
+    fun lookup(query: String) {
+        result = null
+        error = null
+        loading = true
+        scope.launch {
+            try {
+                result = viewModel.lookupPulseToken(query)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "Could not load token data. Try again."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add token") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Choose a token or paste its Solana mainnet mint address.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { lookup("jup") }, enabled = !loading) { Text("JUP") }
+                    TextButton(onClick = { lookup("wif") }, enabled = !loading) { Text("WIF") }
+                }
+                OutlinedTextField(
+                    value = mintInput,
+                    onValueChange = {
+                        mintInput = it
+                        result = null
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Solana mint address") },
+                    enabled = !loading,
+                    singleLine = true,
+                )
+                TextButton(
+                    onClick = {
+                        val mint = mintInput.trim()
+                        if (isSolanaWalletAddress(mint)) lookup(mint)
+                        else error = "Enter a valid 32-byte Solana mint address."
+                    },
+                    enabled = !loading && mintInput.isNotBlank(),
+                ) { Text("Look up mint") }
+                if (loading) Text("Checking token and pools…")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                result?.let { token ->
+                    Text("${token.name} (${token.symbol})", fontWeight = FontWeight.Bold)
+                    Text(token.mint, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    result?.let {
+                        viewModel.followPulseToken(it)
+                        onDismiss()
+                    }
+                },
+                enabled = result != null && !loading,
+            ) { Text("Follow token") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

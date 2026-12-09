@@ -527,7 +527,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pendingOrderAsset = null, pendingOrderFromPulse = false, message = null) }
     }
 
-    private fun rememberPulseToken(asset: LensAsset) {
+    internal suspend fun lookupPulseToken(query: String): LensAsset {
+        check(FeatureFlags.PROXY_BASE_URL.isNotBlank()) { "The market data proxy is not configured." }
+        val asset = ProxyClient.scanAsset(query)
+        require(isSolanaWalletAddress(asset.mint) &&
+            (!isSolanaWalletAddress(query) || asset.mint == query)
+        ) { "Could not resolve this token to a Solana mint." }
+        ProxyClient.fetchPulse(asset.mint)
+        return asset
+    }
+
+    internal fun followPulseToken(asset: LensAsset) = rememberPulseToken(asset, select = true)
+
+    private fun rememberPulseToken(asset: LensAsset, select: Boolean = false) {
         if (!isSolanaWalletAddress(asset.mint)) return
         val state = _uiState.value
         val tokens = (listOf(PulseToken(asset.mint, asset.symbol)) + state.pulseTokens)
@@ -535,7 +547,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (tokens != state.pulseTokens) pulseWatchlist.save(tokens)
         _uiState.update {
             val selected = it.pulseMint?.takeIf { mint -> tokens.any { token -> token.mint == mint } }
-            if (selected == null) {
+            if (selected == null || (select && selected != asset.mint)) {
                 ++pulseSeq
                 it.copy(pulseTokens = tokens).withPulseSelection(asset.mint)
             } else it.copy(pulseTokens = tokens)

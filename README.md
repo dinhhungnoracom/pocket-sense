@@ -45,6 +45,8 @@ CoinLens uses CoinGecko Markets and Solana Onchain token data for price and liqu
 
 Pocket Sense started from the Solana Mobile Kotlin/Compose template. Seeker Connect handles Devnet wallet connection and off-chain message signing for paper intents and unpaid BillSnap IOUs. BillSnap uses Solana Pay QR codes for USDC Devnet collection. RugPulse uses Android vibration and acceleration hardware to present risk alerts and open a review of an exit to Paper USDC.
 
+The debug build uses the Pocket Sense wallet QA origin. Its [Digital Asset Links file](https://pocket-sense-wallet-qa.vercel.app/.well-known/assetlinks.json) lists the certificate of the debug APK used for emulator QA. For another signing certificate or a release build, set `-PWALLET_IDENTITY_ORIGIN=https://your-app.example`. Serve `/.well-known/assetlinks.json` directly with HTTP 200 and `Content-Type: application/json`. Fake Wallet expects that exact content type. The file must declare `delegate_permission/common.handle_all_urls` for the APK package name and its signing certificate SHA-256 fingerprint. Use `apksigner verify --print-certs <apk>` to read the fingerprint. Serve the app logo at `/pocket-sense-logo.png` on the same origin.
+
 ## Testing status
 
 Emulator checks cover Fake Wallet message signing, a Solflare QR preview, multi-pool demo alerts, replay and haptic profiles. Physical Seeker vibration and shake tests are pending.

@@ -122,11 +122,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
-            identity = DappIdentity(
-                name = "Pocket Sense",
-                uri = "https://github.com/dinhhungnoracom/pocket-sense/",
-                icon = "raw/refs/heads/main/app/src/main/res/drawable-nodpi/pocket_sense_logo.png",
-            ),
+            identity = if (BuildConfig.WALLET_IDENTITY_ORIGIN.isNotEmpty()) {
+                DappIdentity(
+                    name = "Pocket Sense",
+                    uri = "${BuildConfig.WALLET_IDENTITY_ORIGIN}/",
+                    icon = "pocket-sense-logo.png",
+                )
+            } else {
+                DappIdentity(
+                    name = "Pocket Sense",
+                    uri = "https://github.com/dinhhungnoracom/pocket-sense/",
+                    icon = "raw/refs/heads/main/app/src/main/res/drawable-nodpi/pocket_sense_logo.png",
+                )
+            },
             chain = activeChain,
         ),
         MwaSeekerLink(application),

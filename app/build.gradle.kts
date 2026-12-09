@@ -1,6 +1,16 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+val walletIdentityOrigin = providers.gradleProperty("WALLET_IDENTITY_ORIGIN").orNull?.let { value ->
+    val uri = URI.create(value.trim())
+    require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
+        uri.path in listOf("", "/") && uri.query == null && uri.fragment == null
+    ) { "WALLET_IDENTITY_ORIGIN must be an HTTPS origin." }
+    uri.toASCIIString().trimEnd('/')
 }
 
 android {
@@ -20,12 +30,16 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "PROXY_BASE_URL", "\"http://localhost:8787\"")
+            val identityOrigin = walletIdentityOrigin ?: "https://pocket-sense-wallet-qa.vercel.app"
+            buildConfigField("String", "WALLET_IDENTITY_ORIGIN", "\"$identityOrigin\"")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             val releaseUrl = (project.findProperty("PROXY_RELEASE_URL") as String?) ?: ""
             buildConfigField("String", "PROXY_BASE_URL", "\"$releaseUrl\"")
+            val identityOrigin = walletIdentityOrigin.orEmpty()
+            buildConfigField("String", "WALLET_IDENTITY_ORIGIN", "\"$identityOrigin\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

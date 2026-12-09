@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -209,11 +210,7 @@ class MainActivity : ComponentActivity() {
                                 onConnectWallet = { viewModel.connect(this@MainActivity) },
                                 onSignSplitAction = { viewModel.signSplitIntent(this@MainActivity) },
                             )
-                            else -> PhasePlaceholderScreen(
-                                title = strings.pulsePhaseTitle,
-                                description = strings.pulsePhaseDesc,
-                                buttonText = strings.comingNextPhase,
-                            )
+                            else -> PulseScreen(state, viewModel)
                         }
                     }
                 }
@@ -230,6 +227,7 @@ class MainActivity : ComponentActivity() {
                         FlexibleIntentSheetContent(
                             asset = asset,
                             side = state.pendingOrderSide,
+                            pulseExit = state.pendingOrderFromPulse,
                             paperUsdcBalance = state.paperPortfolio.paperUsdc,
                             paperTokenBalance = state.paperHoldingForMint(asset.mint),
                             walletAddress = state.address,
@@ -1310,6 +1308,7 @@ private fun AssetResultCard(
 private fun FlexibleIntentSheetContent(
     asset: LensAsset,
     side: TradeSide,
+    pulseExit: Boolean,
     paperUsdcBalance: Double,
     paperTokenBalance: Double,
     walletAddress: String?,
@@ -1320,14 +1319,16 @@ private fun FlexibleIntentSheetContent(
     onConfirmIntent: (Double, Double) -> Unit,
 ) {
     val livePrice = asset.priceUsd ?: 0.0
-    var amountText by remember(side, asset.mint) {
+    var amountText by remember(side, asset.mint, pulseExit) {
         mutableStateOf(
-            if (side == TradeSide.BUY) "25"
+            if (pulseExit) java.math.BigDecimal.valueOf(paperTokenBalance).toPlainString()
+            else if (side == TradeSide.BUY) "25"
             else if (paperTokenBalance > 0) String.format(Locale.US, "%.4f", paperTokenBalance * 0.5)
             else "0"
         )
     }
     var slippage by remember { mutableStateOf(0.5) }
+    var mintConfirmed by remember(asset.mint, side, walletAddress) { mutableStateOf(false) }
 
     val parsedAmount = amountText.replace(",", ".").toDoubleOrNull() ?: 0.0
     val isBuy = side == TradeSide.BUY
@@ -1340,6 +1341,7 @@ private fun FlexibleIntentSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1350,7 +1352,8 @@ private fun FlexibleIntentSheetContent(
             TokenLogo(imageUrl = asset.imageUrl, symbol = asset.symbol, size = 44.dp)
             Column {
                 Text(
-                    text = "Sign ${if (isBuy) "Buy" else "Sell"} Intent (${asset.symbol})",
+                    text = if (pulseExit) "Review Pulse exit (${asset.symbol})"
+                    else "Sign ${if (isBuy) "Buy" else "Sell"} Intent (${asset.symbol})",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = TextPrimary,
@@ -1363,36 +1366,39 @@ private fun FlexibleIntentSheetContent(
             }
         }
 
-        // Buy / Sell Segmented Switch
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(ElevatedSurface)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(TradeSide.BUY to "Buy Intent", TradeSide.SELL to "Sell Intent").forEach { (tabSide, label) ->
-                val selected = side == tabSide
-                val bg = when {
-                    selected && tabSide == TradeSide.BUY -> SolanaMint
-                    selected && tabSide == TradeSide.SELL -> DangerRed
-                    else -> Color.Transparent
-                }
-                val fg = if (selected && tabSide == TradeSide.BUY) Color(0xFF061310)
-                else if (selected) Color.White
-                else TextSecondary
+        if (pulseExit) {
+            Text("Exit to Paper USDC at the live pool price.", color = TextSecondary)
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ElevatedSurface)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(TradeSide.BUY to "Buy Intent", TradeSide.SELL to "Sell Intent").forEach { (tabSide, label) ->
+                    val selected = side == tabSide
+                    val bg = when {
+                        selected && tabSide == TradeSide.BUY -> SolanaMint
+                        selected && tabSide == TradeSide.SELL -> DangerRed
+                        else -> Color.Transparent
+                    }
+                    val fg = if (selected && tabSide == TradeSide.BUY) Color(0xFF061310)
+                    else if (selected) Color.White
+                    else TextSecondary
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bg)
-                        .clickable { onSwitchSide(tabSide) }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, color = fg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(bg)
+                            .clickable { onSwitchSide(tabSide) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = fg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
@@ -1526,26 +1532,35 @@ private fun FlexibleIntentSheetContent(
             Text(text = err, style = MaterialTheme.typography.bodySmall, color = DangerRed)
         }
 
+        Text("Solana token mint", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        Text(asset.mint, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = mintConfirmed,
+                onCheckedChange = { mintConfirmed = it },
+                enabled = !isWalletBusy,
+            )
+            Text("I checked this mint for ${asset.symbol}", style = MaterialTheme.typography.bodySmall)
+        }
+
         HorizontalDivider(color = SubtleBorder)
 
-        Box(
+        val canSign = mintConfirmed && !isWalletBusy && parsedAmount.isFinite() && parsedAmount > 0.0 && livePrice > 0.0
+        Button(
+            onClick = { onConfirmIntent(parsedAmount, slippage) },
+            enabled = canSign,
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (isBuy) Brush.horizontalGradient(listOf(SolanaPurple, SolanaMint))
-                    else Brush.horizontalGradient(listOf(Color(0xFFB91C1C), DangerRed))
-                )
-                .clickable(enabled = !isWalletBusy && parsedAmount > 0.0 && livePrice > 0.0) {
-                    onConfirmIntent(parsedAmount, slippage)
-                }
-                .padding(vertical = 15.dp),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isBuy) SolanaMint else DangerRed,
+                contentColor = if (isBuy) Color(0xFF061310) else Color.White,
+            ),
         ) {
             Text(
                 text = if (isWalletBusy) "Waiting for Wallet Signature…"
+                else if (pulseExit) "Sign Pulse Exit Intent with Seeker"
                 else "Sign ${if (isBuy) "Buy" else "Sell"} Intent with Seeker",
-                color = if (isBuy) Color(0xFF061310) else Color.White,
                 fontWeight = FontWeight.ExtraBold,
                 style = MaterialTheme.typography.titleSmall,
             )
@@ -1602,45 +1617,6 @@ private fun MetricBox(label: String, value: String, modifier: Modifier = Modifie
                 fontWeight = FontWeight.ExtraBold,
                 color = TextPrimary,
             )
-        }
-    }
-}
-
-@Composable
-private fun PhasePlaceholderScreen(title: String, description: String, buttonText: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = CardSurface),
-            border = BorderStroke(1.dp, SubtleBorder),
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                )
-                OutlinedButton(
-                    onClick = {},
-                    enabled = false,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(buttonText)
-                }
-            }
         }
     }
 }

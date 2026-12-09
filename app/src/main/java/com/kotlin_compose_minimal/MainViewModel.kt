@@ -64,11 +64,20 @@ data class WalletUiState(
     val splitRawSnippet: String = "",
     val isReadingSplitReceipt: Boolean = false,
     val lastSplitReceipt: String? = null,
+    val pulseTokens: List<PulseToken> = emptyList(),
+    val pulseMint: String? = null,
+    val pulseSnapshot: PulseSnapshot? = null,
+    val pulseFrame: PulseFrame? = null,
+    val pulseEpisodes: List<PulseEpisode> = emptyList(),
+    val pulseSettings: PulseAlertSettings = PulseAlertSettings(),
+    val pulseLoading: Boolean = false,
+    val pulseError: String? = null,
     // Navigation & Sheets
     val selectedTab: Int = 0,
     val language: AppLanguage = AppLanguage.EN,
     val pendingOrderAsset: LensAsset? = null,
     val pendingOrderSide: TradeSide = TradeSide.BUY,
+    val pendingOrderFromPulse: Boolean = false,
     val lastReceipt: SignedOrderReceipt? = null,
 ) {
     internal fun withSplitInputs(
@@ -92,6 +101,7 @@ data class WalletUiState(
         scannedAsset = null,
         scanError = null,
         pendingOrderAsset = null,
+        pendingOrderFromPulse = false,
         lastReceipt = null,
     )
 
@@ -104,6 +114,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val dialogs = SeekerConnectDialogState()
     private val activeChain = "solana:devnet"
     private val portfolioStore = PaperPortfolioStore()
+    private val pulseWatchlist = PulseWatchlist(application)
+    private val pulseMonitor = PulseMonitor()
+    private val pulseJournal = PulseJournal(application)
+    private val lastPulseHaptic = mutableMapOf<String, Long>()
 
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
@@ -115,7 +129,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dialogs,
     )
 
-    private val _uiState = MutableStateFlow(WalletUiState(chain = activeChain))
+    private val _uiState = MutableStateFlow(
+        WalletUiState(chain = activeChain, pulseTokens = pulseWatchlist.load()).let {
+            val mint = it.pulseTokens.firstOrNull()?.mint
+            it.copy(
+                pulseMint = mint,
+                pulseSettings = mint?.let(pulseJournal::settings) ?: PulseAlertSettings(),
+                pulseEpisodes = mint?.let(pulseJournal::load).orEmpty(),
+            )
+        },
+    )
     val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
 
     private var scanJob: Job? = null
@@ -128,6 +151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ocrSeq: Long = 0L
     private var splitRecipientSeq: Long = 0L
     private var signerSeq: Long = 0L
+    private var pulseSeq = 0L
 
     init {
         seekerConnect.authorization
@@ -159,6 +183,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastReceipt = null,
                 lastSplitReceipt = null,
                 pendingOrderAsset = null,
+                pendingOrderFromPulse = false,
                 message = null,
             )
         }
@@ -483,17 +508,132 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 pendingOrderAsset = asset,
                 pendingOrderSide = side,
+                pendingOrderFromPulse = false,
                 message = null,
             )
         }
     }
 
     fun setPendingTradeSide(side: TradeSide) {
-        _uiState.update { it.copy(pendingOrderSide = side, message = null) }
+        _uiState.update { if (it.pendingOrderFromPulse) it else it.copy(pendingOrderSide = side, message = null) }
     }
 
     fun dismissOrderSheet() {
-        _uiState.update { it.copy(pendingOrderAsset = null, message = null) }
+        _uiState.update { it.copy(pendingOrderAsset = null, pendingOrderFromPulse = false, message = null) }
+    }
+
+    private fun rememberPulseToken(asset: LensAsset) {
+        if (!isSolanaWalletAddress(asset.mint)) return
+        val state = _uiState.value
+        val tokens = (listOf(PulseToken(asset.mint, asset.symbol)) + state.pulseTokens)
+            .distinctBy { it.mint }.take(12)
+        if (tokens != state.pulseTokens) pulseWatchlist.save(tokens)
+        _uiState.update {
+            val selected = it.pulseMint?.takeIf { mint -> tokens.any { token -> token.mint == mint } }
+            if (selected == null) {
+                ++pulseSeq
+                it.copy(pulseTokens = tokens).withPulseSelection(asset.mint)
+            } else it.copy(pulseTokens = tokens)
+        }
+    }
+
+    fun selectPulseToken(mint: String) {
+        if (_uiState.value.pulseMint == mint || _uiState.value.pulseTokens.none { it.mint == mint }) return
+        ++pulseSeq
+        _uiState.update { it.withPulseSelection(mint) }
+    }
+
+    fun removePulseToken(mint: String) {
+        val state = _uiState.value
+        if (state.pulseMint != mint) return
+        ++pulseSeq
+        pulseMonitor.forget(mint)
+        val tokens = state.pulseTokens.filterNot { it.mint == mint }
+        pulseWatchlist.save(tokens)
+        _uiState.update {
+            it.copy(pulseTokens = tokens).withPulseSelection(tokens.firstOrNull()?.mint)
+        }
+    }
+
+    private fun WalletUiState.withPulseSelection(mint: String?) = copy(
+        pulseMint = mint, pulseSnapshot = null, pulseFrame = null, pulseLoading = false, pulseError = null,
+        pulseSettings = mint?.let(pulseJournal::settings) ?: PulseAlertSettings(),
+        pulseEpisodes = mint?.let(pulseJournal::load).orEmpty(),
+    )
+
+    fun updatePulseSettings(settings: PulseAlertSettings) {
+        val mint = _uiState.value.pulseMint ?: return
+        pulseJournal.saveSettings(mint, settings)
+        _uiState.update { it.copy(pulseSettings = settings) }
+    }
+
+    internal fun allowPulseHaptic(mint: String, elapsedMs: Long, cooldownSeconds: Int): Boolean {
+        val last = lastPulseHaptic[mint]
+        if (last != null && elapsedMs - last < cooldownSeconds * 1000L) return false
+        lastPulseHaptic[mint] = elapsedMs
+        return true
+    }
+
+    fun recordPulseDemo(frames: List<PulseFrame>) {
+        val state = _uiState.value
+        val mint = state.pulseMint ?: return
+        val entry = PulseEpisode(frames.last().atMs, simulated = true, frames)
+        val episodes = (listOf(entry) + state.pulseEpisodes).take(12)
+        pulseJournal.save(mint, episodes)
+        _uiState.update { it.copy(pulseEpisodes = episodes) }
+    }
+
+    suspend fun refreshPulse(mint: String) {
+        if (_uiState.value.pulseMint != mint) return
+        val request = ++pulseSeq
+        _uiState.update { it.copy(pulseLoading = true) }
+        try {
+            val snapshot = ProxyClient.fetchPulse(mint)
+            if (request == pulseSeq) {
+                val state = _uiState.value
+                if (snapshot.isFresh() && snapshot.observedAtMs != state.pulseFrame?.atMs) {
+                    val frame = pulseMonitor.observe(snapshot)
+                    val episodes = pulseMonitor.journal(mint, frame, state.pulseSettings.threshold, state.pulseEpisodes)
+                    if (state.pulseEpisodes != episodes) pulseJournal.save(mint, episodes)
+                    _uiState.update {
+                        it.copy(pulseSnapshot = snapshot, pulseFrame = frame, pulseEpisodes = episodes, pulseError = null)
+                    }
+                } else _uiState.update { it.copy(pulseSnapshot = snapshot, pulseError = null) }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (request == pulseSeq) {
+                _uiState.update { it.copy(pulseSnapshot = null, pulseFrame = null, pulseError = error.message ?: "Pulse is unavailable.") }
+            }
+        } finally {
+            if (request == pulseSeq) _uiState.update { it.copy(pulseLoading = false) }
+        }
+    }
+
+    fun openPulseExit(demo: Boolean) {
+        val state = _uiState.value
+        val snapshot = state.pulseSnapshot ?: return
+        val token = state.pulseTokens.firstOrNull { it.mint == state.pulseMint && it.mint == snapshot.mint } ?: return
+        if (state.selectedTab != 2 || state.isLoading || state.pendingOrderAsset != null ||
+            !snapshot.isFresh() || (snapshot.priceUsd ?: 0.0) <= 0 ||
+            state.paperHoldingForMint(token.mint) <= 0 ||
+            (!demo && state.pulseFrame?.isAlert(state.pulseSettings.threshold) != true)
+        ) return
+        _uiState.update {
+            it.copy(
+                pendingOrderAsset = LensAsset(
+                    objectLabel = "Pulse watchlist", category = "Solana", name = token.symbol, symbol = token.symbol,
+                    mint = token.mint, imageUrl = "", priceUsd = snapshot.priceUsd, priceChange24h = null,
+                    liquidityUsd = snapshot.liquidityUsd, volume24hUsd = null, marketCapUsd = null, summary = "",
+                    safety = null, source = "CoinGecko Onchain API", attribution = "Data powered by CoinGecko",
+                    fetchedAtMs = snapshot.observedAtMs,
+                ),
+                pendingOrderSide = TradeSide.SELL,
+                pendingOrderFromPulse = true,
+                message = null,
+            )
+        }
     }
 
     fun onPhotoCaptured(bitmap: Bitmap?) {
@@ -612,6 +752,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val asset = ProxyClient.scanAsset(query)
             if (requestId != scanSeq) return
             _uiState.update { it.copy(scannedAsset = asset, scanError = null) }
+            rememberPulseToken(asset)
             if (_uiState.value.presets.isEmpty()) loadPresets()
         } catch (e: CancellationException) {
             throw e
@@ -640,9 +781,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) = host.lifecycleScope.launch {
         perform {
             val state = _uiState.value
-            if (state.isScanning || state.scannedAsset != asset ||
-                state.pendingOrderAsset != asset || state.pendingOrderSide != side
-            ) return@perform null
+            if (state.pendingOrderAsset != asset || state.pendingOrderSide != side) return@perform null
+            if (state.pendingOrderFromPulse) {
+                if (side != TradeSide.SELL || state.pulseMint != asset.mint || state.selectedTab != 2) return@perform null
+                check(PulseSnapshot.isFresh(asset.fetchedAtMs, System.currentTimeMillis())) {
+                    "The Pulse price expired. Close this review and reopen it after refreshing."
+                }
+            } else if (state.isScanning || state.scannedAsset != asset) return@perform null
 
             val livePrice = asset.priceUsd
             if (!asset.hasValidTradeData || livePrice == null) {
@@ -682,8 +827,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             check(tokenAmount.isFinite() && usdAmount.isFinite() && slippagePercent.isFinite()) {
                 "Cannot sign an intent with invalid amounts or slippage."
             }
-            val actionVerb = if (side == TradeSide.BUY) "BUY_INTENT" else "SELL_INTENT"
-            val tokenText = String.format(Locale.US, "%.4f", tokenAmount)
+            val actionVerb = when {
+                state.pendingOrderFromPulse -> "PULSE_EXIT_INTENT"
+                side == TradeSide.BUY -> "BUY_INTENT"
+                else -> "SELL_INTENT"
+            }
+            val tokenText = if (state.pendingOrderFromPulse) java.math.BigDecimal.valueOf(tokenAmount).toPlainString()
+            else String.format(Locale.US, "%.4f", tokenAmount)
             val usdText = String.format(Locale.US, "%.2f", usdAmount)
             val intentText = "Pocket Sense $actionVerb (Off-chain signed, no funds moved) | " +
                 "$tokenText $sym ($${usdText} Paper USDC) | Slippage: ${slippagePercent}% | " +
@@ -712,6 +862,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         paperPortfolio = updatedPortfolio,
                         pendingOrderAsset = null,
+                        pendingOrderFromPulse = false,
                         lastReceipt = receipt,
                     )
                 }

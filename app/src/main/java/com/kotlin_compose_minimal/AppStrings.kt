@@ -33,9 +33,6 @@ data class AppStrings(
     val buyIntentSuffix: String,
     val splitPhaseTitle: String,
     val splitPhaseDesc: String,
-    val pulsePhaseTitle: String,
-    val pulsePhaseDesc: String,
-    val comingNextPhase: String,
 )
 
 fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
@@ -65,9 +62,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         buyIntentSuffix = " (Seeker Connect)",
         splitPhaseTitle = "BillSnap — Phase 2",
         splitPhaseDesc = "Snap any dining receipt, split the bill using any Solana token with live CoinGecko fiat & onchain rates, and settle in USDC.",
-        pulsePhaseTitle = "RugPulse — Phase 3",
-        pulsePhaseDesc = "Live onchain liquidity heartbeat with native haptic alerts, ECG chart, and shake-to-exit to USDC via Seeker Connect.",
-        comingNextPhase = "Coming in next build phase",
     )
 
     AppLanguage.VI -> AppStrings(
@@ -96,9 +90,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         buyIntentSuffix = " (Seeker Connect)",
         splitPhaseTitle = "BillSnap — Giai đoạn 2",
         splitPhaseDesc = "Chụp hóa đơn ăn uống, chia tiền bằng bất kỳ token Solana nào (tỷ giá fiat + onchain từ CoinGecko) và chốt về USDC.",
-        pulsePhaseTitle = "RugPulse — Giai đoạn 3",
-        pulsePhaseDesc = "Cảm biến nhịp tim thanh khoản bằng rung Haptic + biểu đồ ECG và lắc điện thoại để thoát lệnh sang USDC.",
-        comingNextPhase = "Sẽ mở ở giai đoạn tiếp theo",
     )
 
     AppLanguage.JA -> AppStrings(
@@ -127,9 +118,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         buyIntentSuffix = " (Seeker Connect)",
         splitPhaseTitle = "BillSnap — フェーズ2",
         splitPhaseDesc = "レシートを撮影し、CoinGeckoのレートで任意のSolanaトークンで割り勘してUSDCで決済。",
-        pulsePhaseTitle = "RugPulse — フェーズ3",
-        pulsePhaseDesc = "オンチェーン流動性の心拍を振動とECGで検知し、端末を振ってUSDCへ緊急スワップ。",
-        comingNextPhase = "次のフェーズで実装予定",
     )
 
     AppLanguage.KO -> AppStrings(
@@ -158,8 +146,5 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         buyIntentSuffix = " (Seeker Connect)",
         splitPhaseTitle = "BillSnap — 2단계",
         splitPhaseDesc = "영수증을 찍어 CoinGecko 실시간 시세로 원하는 Solana 토큰으로 더치페이하고 USDC로 정산합니다.",
-        pulsePhaseTitle = "RugPulse — 3단계",
-        pulsePhaseDesc = "유동성 위험을 진동과 ECG로 감지하고 폰을 흔들어 USDC로 즉시 전환합니다.",
-        comingNextPhase = "다음 단계에서 오픈 예정",
     )
 }

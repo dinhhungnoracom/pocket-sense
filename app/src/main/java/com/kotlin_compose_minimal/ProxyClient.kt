@@ -74,6 +74,31 @@ data class SplitQuote(
 }
 
 object ProxyClient {
+
+    suspend fun fetchPulse(mint: String): PulseSnapshot = withContext(Dispatchers.IO) {
+        require(isSolanaWalletAddress(mint))
+        val json = JSONObject(httpGet("${FeatureFlags.PROXY_BASE_URL}/api/pulse/snapshot?mint=$mint"))
+        parsePulseJson(json, mint)
+    }
+
+    internal fun parsePulseJson(json: JSONObject, mint: String): PulseSnapshot {
+        require(json.optString("mint") == mint) { "Pulse returned a different mint" }
+        val pool = json.optString("pool")
+        require(isSolanaWalletAddress(pool)) { "Pulse returned an invalid pool" }
+        return PulseSnapshot(
+            mint = mint,
+            pool = pool,
+            observedAtMs = json.optLong("observedAtMs", 0L),
+            priceUsd = json.optPositiveDoubleOrNull("priceUsd"),
+            change5m = json.optFiniteDoubleOrNull("change5m"),
+            change1h = json.optFiniteDoubleOrNull("change1h"),
+            sellShare5m = json.optNonNegativeDoubleOrNull("sellShare5m")?.takeIf { it <= 1.0 },
+            liquidityUsd = json.optPositiveDoubleOrNull("liquidityUsd"),
+            pools = json.optJSONArray("pools")?.objects()?.mapNotNull { poolJson ->
+                runCatching { poolJson.toPulsePool() }.getOrNull()?.takeIf { isSolanaWalletAddress(it.address) }
+            }.orEmpty().distinctBy { it.address }.take(5),
+        )
+    }
     private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
 
     suspend fun fetchWalletBalances(address: String): WalletBalanceInfo =

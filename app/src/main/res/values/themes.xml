@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.KotlinComposeMinimal" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Base.Theme.KotlinComposeMinimal" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pocket_sense_background</item>
+    </style>
+
+    <style name="Theme.KotlinComposeMinimal" parent="Base.Theme.KotlinComposeMinimal" />
 </resources>

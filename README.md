@@ -1,10 +1,12 @@
 # Pocket Sense
 
+<img src="app/src/main/res/drawable-nodpi/pocket_sense_logo.png" width="120" alt="Pocket Sense logo">
+
 Pocket Sense is a native Android app for exploring Solana tokens, splitting receipts, and following liquidity risk. Built with Kotlin and Jetpack Compose for the [Long Tail Seeker Mobile Apps track](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data).
 
 | CoinLens | BillSnap | RugPulse |
 | --- | --- | --- |
-| <img src="docs/screenshots/coinlens.png" width="235" alt="CoinLens showing the mint before signing a paper intent"> | <img src="docs/screenshots/billsnap.png" width="235" alt="BillSnap QR requesting an individual USDC Devnet share"> | <img src="docs/screenshots/rugpulse.png" width="235" alt="RugPulse showing simulated liquidity changes across pools"> |
+| <img src="docs/screenshots/coinlens.png" width="235" alt="CoinLens showing a recognized gallery photo and related token suggestions"> | <img src="docs/screenshots/billsnap.png" width="235" alt="BillSnap QR requesting an individual USDC Devnet share"> | <img src="docs/screenshots/rugpulse.png" width="235" alt="RugPulse showing a simulated dump at 166 BPM"> |
 | Use the camera or gallery for themed token suggestions, inspect the mint, and review a paper intent. | Read receipt totals on-device, split fiat offline, and create a USDC Devnet QR for each friend. | Follow up to five pools for a selected token, replay alerts, and configure haptic bursts. |
 
 ## Run locally

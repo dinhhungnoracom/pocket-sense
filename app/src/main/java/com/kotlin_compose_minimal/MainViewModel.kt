@@ -122,7 +122,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
-            identity = DappIdentity("Pocket Sense", "https://pocketsense.app", "favicon.ico"),
+            identity = DappIdentity(
+                name = "Pocket Sense",
+                uri = "https://github.com/dinhhungnoracom/pocket-sense/",
+                icon = "raw/refs/heads/main/app/src/main/res/drawable-nodpi/pocket_sense_logo.png",
+            ),
             chain = activeChain,
         ),
         MwaSeekerLink(application),

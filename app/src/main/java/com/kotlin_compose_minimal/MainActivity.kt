@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -330,20 +331,13 @@ private fun PocketSenseHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
+                Image(
+                    painter = painterResource(R.drawable.pocket_sense_logo),
+                    contentDescription = null,
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Brush.linearGradient(listOf(SolanaPurple, SolanaMint))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "PS",
-                        color = Color(0xFF061310),
-                        fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
                 Column {
                     Text(
                         text = "Pocket Sense",

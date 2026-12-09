@@ -701,22 +701,34 @@ private fun LensTabScreen(
                         }
                     }
 
-                    if (state.detectedLabels.isNotEmpty()) {
+                    val suggestions = remember(state.detectedLabels) { ObjectDetector.suggestions(state.detectedLabels) }
+                    if (suggestions.isNotEmpty()) {
+                        Text(
+                            text = "Token suggestions by theme",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary,
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            state.detectedLabels.forEach { label ->
+                            suggestions.forEach { label ->
+                                val selected = label.mappedQuery == state.selectedVisionQuery
+                                val symbol = when (label.mappedQuery) {
+                                    "gold" -> "PAXG"
+                                    "solana" -> "SOL"
+                                    else -> label.mappedQuery.uppercase(Locale.ROOT)
+                                }
                                 Surface(
                                     onClick = { onSelectDetectedLabel(label) },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = ElevatedSurface,
-                                    border = BorderStroke(1.dp, SolanaPurple.copy(alpha = 0.6f)),
+                                    color = if (selected) SolanaMint.copy(alpha = 0.16f) else ElevatedSurface,
+                                    border = BorderStroke(1.dp, if (selected) SolanaMint else SubtleBorder),
                                 ) {
                                     Text(
-                                        text = "${label.text} (${label.confidencePercent}% img) → ${label.mappedQuery.uppercase()}",
+                                        text = "$symbol · ${label.text}",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextPrimary,

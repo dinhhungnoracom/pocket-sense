@@ -45,6 +45,7 @@ data class WalletUiState(
     val scannedAsset: LensAsset? = null,
     val capturedPhoto: Bitmap? = null,
     val detectedLabels: List<DetectedLabel> = emptyList(),
+    val selectedVisionQuery: String? = null,
     val visionBanner: String? = null,
     val visionUnrecognized: Boolean = false,
     // Tab 2: BillSnap (Split)
@@ -654,6 +655,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     visionBanner = null,
                     visionUnrecognized = false,
                     detectedLabels = emptyList(),
+                    selectedVisionQuery = null,
                 )
             }
             val bitmap = readSelectedPhoto(loadPhoto)
@@ -687,6 +689,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         detectedLabels = labels,
                         visionUnrecognized = false,
                         visionBanner = match.explanation,
+                        selectedVisionQuery = match.query,
                     )
                 }
                 executeScanInternal(match.query, requestId)
@@ -720,12 +723,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 visionUnrecognized = false,
                 visionBanner = "Detected \"${label.text}\" (${label.confidencePercent}% image confidence) → ${label.matchReason}",
+                selectedVisionQuery = label.mappedQuery,
             )
         }
-        scanAsset(label.mappedQuery)
+        startAssetScan(label.mappedQuery)
     }
 
     fun scanAsset(query: String) {
+        _uiState.update { it.copy(selectedVisionQuery = null) }
+        startAssetScan(query)
+    }
+
+    private fun startAssetScan(query: String) {
         scanJob?.cancel()
         val requestId = ++scanSeq
         scanJob = viewModelScope.launch {

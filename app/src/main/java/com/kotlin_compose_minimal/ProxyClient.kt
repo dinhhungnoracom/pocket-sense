@@ -53,7 +53,7 @@ data class LensAsset(
     val fetchedAtMs: Long = System.currentTimeMillis(),
 ) {
     val hasValidTradeData: Boolean
-        get() = priceUsd != null && priceUsd > 0.0 && mint.isNotBlank()
+        get() = priceUsd != null && priceUsd.isFinite() && priceUsd > 0.0 && isSolanaWalletAddress(mint)
 }
 
 data class SplitQuote(

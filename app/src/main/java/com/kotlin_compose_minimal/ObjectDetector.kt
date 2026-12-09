@@ -21,6 +21,11 @@ data class VisionMatchResult(
 )
 
 object ObjectDetector {
+    private val genericLabels = setOf(
+        "person", "smile", "face", "skin", "hair", "room", "wall",
+        "eyelash", "chin", "forehead", "jaw", "ceiling", "floor", "indoor",
+    )
+
     private val labeler by lazy {
         val options = ImageLabelerOptions.Builder()
             .setConfidenceThreshold(0.55f)
@@ -59,10 +64,6 @@ object ObjectDetector {
     fun pickBestMatch(labels: List<DetectedLabel>): VisionMatchResult? {
         if (labels.isEmpty()) return null
 
-        val genericLabels = setOf(
-            "person", "smile", "face", "skin", "hair", "room", "wall",
-            "eyelash", "chin", "forehead", "jaw", "ceiling", "floor", "indoor"
-        )
         val specific = labels.firstOrNull { it.text.lowercase() !in genericLabels }
             ?: return null
 
@@ -71,6 +72,18 @@ object ObjectDetector {
             explanation = "Detected \"${specific.text}\" (${specific.confidencePercent}% image confidence) → ${specific.matchReason}",
             matchedLabel = specific,
         )
+    }
+
+    internal fun suggestions(labels: List<DetectedLabel>): List<DetectedLabel> {
+        val specific = labels.filterNot { it.text.lowercase() in genericLabels }
+        val related = specific.mapNotNull { label ->
+            when (label.mappedQuery) {
+                "bonk" -> label.copy(mappedQuery = "wif", matchReason = "Suggested WIF (Solana dog meme) by theme")
+                "wif" -> label.copy(mappedQuery = "bonk", matchReason = "Suggested BONK (Solana dog meme) by theme")
+                else -> null
+            }
+        }
+        return (specific + related).distinctBy { it.mappedQuery }
     }
 
     fun mapLabelToAsset(rawLabel: String): Pair<String, String> {

@@ -16,6 +16,40 @@ import java.net.URI
 class PocketSenseUnitTest {
 
     @Test
+    fun coinLensSuggestsDistinctTokensForTheSameRecognizedTheme() {
+        val labels = listOf(
+            DetectedLabel("Person", 99, "solana", "Generic"),
+            DetectedLabel("Dog", 98, "bonk", "Dog theme"),
+            DetectedLabel("Pet", 92, "bonk", "Pet theme"),
+        )
+        assertEquals(listOf("bonk", "wif"), ObjectDetector.suggestions(labels).map { it.mappedQuery })
+    }
+
+    @Test
+    fun collectionQrUsesIndividualSharesAndTheRoundedTotalIsConserved() {
+        val quote = SplitQuote(10.0, "USD", 3, 10.0 / 3, 10.0 / 3, "USDC", 1.0, 10.0 / 3, "Test")
+        val collection = requireNotNull(BillCollection.create(BigDecimal("10.00"), "USD", 3, quote))
+        val shares = collection.shares()
+        assertEquals(listOf("3.34", "3.33", "3.33"), shares.map { it.fiat.toPlainString() })
+        assertEquals(listOf("3.340000", "3.330000", "3.330000"), shares.map { it.usdc.toPlainString() })
+        assertEquals(collection.totalUsdc, shares.sumOf { it.usdc })
+        assertNull(BillCollection.create(BigDecimal("10.01"), "USD", 3, quote))
+        val recipient = "11111111111111111111111111111111"
+        assertTrue(requireNotNull(QrCodeHelper.buildShareUri(recipient, shares[1].usdc, message = "Share 2")).contains("amount=3.33&"))
+        assertNull(QrCodeHelper.buildShareUri(recipient, BigDecimal.ZERO, message = "No payment"))
+    }
+
+    @Test
+    fun fractionalUsdcRoundingAndZeroFiatSharesStayConsistent() {
+        val quote = SplitQuote(0.02, "USD", 3, 0.02 / 3, 0.0070002, "USDC", null, null, "Test")
+        val collection = requireNotNull(BillCollection.create(BigDecimal("0.02"), "USD", 3, quote))
+        val shares = collection.shares()
+        assertEquals(BigDecimal("0.021001"), shares.sumOf { it.usdc })
+        assertEquals(BigDecimal("0.000000"), shares.last().usdc)
+        assertFalse(collection.matchesBill(BigDecimal("0.02"), "EUR", 3))
+    }
+
+    @Test
     fun missingDataDoesNotFabricateZeroOrSafetyScore() {
         val sparseJson = JSONObject(
             """

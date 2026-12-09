@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import java.math.BigDecimal
 import java.net.URLEncoder
 
 object QrCodeHelper {
@@ -24,10 +25,21 @@ object QrCodeHelper {
         label: String = "Pocket Sense BillSnap",
         message: String = "Bill split share",
     ): String? {
-        val amount = billSplitUsdcAmount(usdcAmount) ?: return null
+        val amount = billSplitUsdcAmount(usdcAmount)?.toBigDecimal() ?: return null
+        return buildShareUri(recipient, amount, label, message)
+    }
+
+    internal fun buildShareUri(
+        recipient: String,
+        usdcAmount: BigDecimal,
+        label: String = "Pocket Sense BillSnap",
+        message: String,
+    ): String? {
+        val amount = usdcAmount.stripTrailingZeros()
+        if (amount.signum() <= 0 || amount.scale() > 6) return null
         val cleanRecipient = recipient.trim()
         if (!isSolanaWalletAddress(cleanRecipient)) return null
-        return "solana:$cleanRecipient?amount=$amount&spl-token=$USDC_DEVNET_MINT" +
+        return "solana:$cleanRecipient?amount=${amount.toPlainString()}&spl-token=$USDC_DEVNET_MINT" +
             "&label=${encodeQueryValue(label)}&message=${encodeQueryValue(message)}"
     }
 

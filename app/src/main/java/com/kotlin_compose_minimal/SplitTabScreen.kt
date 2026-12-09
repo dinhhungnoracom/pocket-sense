@@ -27,20 +27,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +67,7 @@ import com.kotlin_compose_minimal.ui.theme.SolanaPurple
 import com.kotlin_compose_minimal.ui.theme.SubtleBorder
 import com.kotlin_compose_minimal.ui.theme.TextPrimary
 import com.kotlin_compose_minimal.ui.theme.TextSecondary
+import java.math.BigDecimal
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -522,6 +527,10 @@ fun SplitTabScreen(
                         context = context,
                         walletAddress = state.address,
                         quote = quote,
+                        amount = amount,
+                        currency = state.splitCurrency,
+                        people = state.splitPeople,
+                        onRestoreBill = onApplySampleReceipt,
                         onConnectWallet = onConnectWallet,
                     )
                 } else {
@@ -547,9 +556,12 @@ private fun CollectFromFriendsSection(
     context: Context,
     walletAddress: String?,
     quote: SplitQuote?,
+    amount: BigDecimal?,
+    currency: String,
+    people: Int,
+    onRestoreBill: (String, String, Int) -> Unit,
     onConnectWallet: () -> Unit,
 ) {
-    var savedQrNote by remember(walletAddress, quote) { mutableStateOf<String?>(null) }
     var copiedAddr by remember(walletAddress) { mutableStateOf(false) }
 
     if (walletAddress == null) {
@@ -578,24 +590,45 @@ private fun CollectFromFriendsSection(
         return
     }
 
-    val averageUsdc = billSplitUsdcAmount(quote?.perPersonUsdc)
-    val solanaPayUri = remember(walletAddress, quote) {
-        quote?.let {
-            QrCodeHelper.buildSolanaPayUri(
-                recipient = walletAddress,
-                usdcAmount = it.perPersonUsdc,
-                message = "Pocket Sense BillSplit (1/${it.people})",
-            )
-        }
+    val store = remember(context) { BillCollectionStore(context) }
+    var collection by remember(walletAddress) { mutableStateOf(store.read(walletAddress)) }
+    val draft = remember(amount, currency, people, quote) {
+        if (amount == null || quote == null) null else BillCollection.create(amount, currency, people, quote)
     }
+    val saved = collection
+    val matchesBill = saved?.matchesBill(amount, currency, people) == true
+    var replaceCollection by remember(walletAddress, draft?.id) { mutableStateOf(false) }
+    var selectedShare by rememberSaveable(walletAddress, saved?.id) { mutableStateOf(2) }
+    val friendShares = remember(saved?.id) { saved?.shares()?.drop(1).orEmpty() }
+    val share = friendShares.firstOrNull { it.number == selectedShare }
+    val solanaPayUri = if (matchesBill && share != null && share.number !in saved.received) {
+        QrCodeHelper.buildShareUri(walletAddress, share.usdc, message = "Bill ${saved.id}, share ${share.number}/${saved.people}")
+    } else null
     val qrBitmap = remember(solanaPayUri) {
         solanaPayUri?.let { QrCodeHelper.generateQrBitmap(it, 440) }
     }
+    var savedQrNote by remember(solanaPayUri) { mutableStateOf<String?>(null) }
     val createQrFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) {
             val saved = qrBitmap?.let { QrCodeHelper.writeQr(context, uri, it) } == true
             savedQrNote = if (saved) "Saved QR image" else "Could not save QR image"
         }
+    }
+
+    if (replaceCollection && draft != null) {
+        AlertDialog(
+            onDismissRequest = { replaceCollection = false },
+            title = { Text("Replace the saved collection?") },
+            text = { Text("Starting a new collection replaces the saved bill and its payment marks on this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.save(walletAddress, draft)
+                    collection = draft
+                    replaceCollection = false
+                }) { Text("Start new collection") }
+            },
+            dismissButton = { TextButton(onClick = { replaceCollection = false }) { Text("Cancel") } },
+        )
     }
 
     Surface(
@@ -610,15 +643,71 @@ private fun CollectFromFriendsSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "USDC (Devnet) Receive QR",
+                text = "Collect individual shares (USDC Devnet)",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = SolanaMint,
             )
+            TextButton(
+                enabled = draft != null,
+                onClick = {
+                    draft?.let {
+                        if (saved == null) {
+                            store.save(walletAddress, it)
+                            collection = it
+                        } else {
+                            replaceCollection = true
+                        }
+                    }
+                },
+            ) {
+                Text(if (saved == null) "Start collection" else "Start new collection")
+            }
 
-            if (qrBitmap != null && averageUsdc != null) {
+            if (saved == null) {
                 Text(
-                    text = "This QR requests $averageUsdc USDC, the average per person.",
+                    text = "Start a collection to lock the current USDC quote and create a QR for each friend. Share 1 is yours.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                CollectionSharePicker(saved, friendShares, selectedShare) { selectedShare = it }
+                if (!matchesBill) {
+                    Text(
+                        text = "Restore this bill to use its saved QR amounts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                    TextButton(onClick = { onRestoreBill(saved.amount.toPlainString(), saved.currency, saved.people) }) {
+                        Text("Restore saved bill")
+                    }
+                } else if (share != null) {
+                    val received = share.number in saved.received
+                    val usdc = share.usdc.stripTrailingZeros().toPlainString()
+                    Text(
+                        text = "Share ${share.number}: ${formatFiatShare(share.fiat, saved.currency)} · $usdc USDC",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (share.usdc.signum() > 0) {
+                        OutlinedButton(onClick = {
+                            val updated = saved.copy(
+                                received = if (received) saved.received - share.number else saved.received + share.number,
+                            )
+                            store.save(walletAddress, updated)
+                            collection = updated
+                        }) {
+                            Text(if (received) "Undo received mark" else "Mark as received")
+                        }
+                    }
+                }
+            }
+
+            if (qrBitmap != null) {
+                Text(
+                    text = "This QR requests the amount for the selected share.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center,
@@ -712,6 +801,43 @@ private fun CollectFromFriendsSection(
             savedQrNote?.let { note ->
                 Text(text = note, style = MaterialTheme.typography.labelSmall, color = SolanaMint)
             }
+        }
+    }
+}
+
+@Composable
+private fun CollectionSharePicker(
+    collection: BillCollection,
+    shares: List<CollectionShare>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val payable = shares.count { it.usdc.signum() > 0 }
+    Text(
+        text = "${formatFiatShare(collection.amount, collection.currency)} · ${collection.people} people · Bill ${collection.id}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TextPrimary,
+    )
+    Text(
+        text = "${collection.received.size}/$payable marked received · Tracked manually on this device. Share 1 is yours.",
+        style = MaterialTheme.typography.bodySmall,
+        color = TextSecondary,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        shares.forEach { share ->
+            val status = when {
+                share.number in collection.received -> "Received"
+                share.usdc.signum() == 0 -> "No payment"
+                else -> "Unpaid"
+            }
+            FilterChip(
+                selected = share.number == selected,
+                onClick = { onSelect(share.number) },
+                label = { Text("Share ${share.number} · $status") },
+            )
         }
     }
 }

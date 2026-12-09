@@ -16,3 +16,7 @@
 .cxx
 local.properties
 .idea/
+
+.env
+.env.*
+!.env.example

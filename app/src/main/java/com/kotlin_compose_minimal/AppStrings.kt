@@ -31,8 +31,6 @@ data class AppStrings(
     val openingWallet: String,
     val buyIntentPrefix: String,
     val buyIntentSuffix: String,
-    val splitPhaseTitle: String,
-    val splitPhaseDesc: String,
 )
 
 fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
@@ -60,8 +58,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         openingWallet = "Opening wallet...",
         buyIntentPrefix = "⚡ Sign \$5 Buy ",
         buyIntentSuffix = " (Seeker Connect)",
-        splitPhaseTitle = "BillSnap — Phase 2",
-        splitPhaseDesc = "Snap any dining receipt, split the bill using any Solana token with live CoinGecko fiat & onchain rates, and settle in USDC.",
     )
 
     AppLanguage.VI -> AppStrings(
@@ -88,8 +84,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         openingWallet = "Đang mở ví...",
         buyIntentPrefix = "⚡ Ký lệnh mua \$5 ",
         buyIntentSuffix = " (Seeker Connect)",
-        splitPhaseTitle = "BillSnap — Giai đoạn 2",
-        splitPhaseDesc = "Chụp hóa đơn ăn uống, chia tiền bằng bất kỳ token Solana nào (tỷ giá fiat + onchain từ CoinGecko) và chốt về USDC.",
     )
 
     AppLanguage.JA -> AppStrings(
@@ -116,8 +110,6 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         openingWallet = "ウォレット起動中...",
         buyIntentPrefix = "⚡ \$5 購入に署名 ",
         buyIntentSuffix = " (Seeker Connect)",
-        splitPhaseTitle = "BillSnap — フェーズ2",
-        splitPhaseDesc = "レシートを撮影し、CoinGeckoのレートで任意のSolanaトークンで割り勘してUSDCで決済。",
     )
 
     AppLanguage.KO -> AppStrings(
@@ -144,7 +136,5 @@ fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
         openingWallet = "지갑 여는 중...",
         buyIntentPrefix = "⚡ \$5 매수 서명 ",
         buyIntentSuffix = " (Seeker Connect)",
-        splitPhaseTitle = "BillSnap — 2단계",
-        splitPhaseDesc = "영수증을 찍어 CoinGecko 실시간 시세로 원하는 Solana 토큰으로 더치페이하고 USDC로 정산합니다.",
     )
 }

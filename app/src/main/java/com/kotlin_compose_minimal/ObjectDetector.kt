@@ -6,6 +6,7 @@ import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class DetectedLabel(
     val text: String,
@@ -52,8 +53,8 @@ object ObjectDetector {
                         }
                     if (cont.isActive) cont.resume(top)
                 }
-                .addOnFailureListener {
-                    if (cont.isActive) cont.resume(emptyList())
+                .addOnFailureListener { error ->
+                    if (cont.isActive) cont.resumeWithException(error)
                 }
         }
 

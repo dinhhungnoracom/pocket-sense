@@ -720,6 +720,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w("CoinLens", "Photo analysis failed", e)
                 if (requestId == scanSeq) {
                     _uiState.update {
                         it.copy(

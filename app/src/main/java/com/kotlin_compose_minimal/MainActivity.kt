@@ -346,7 +346,7 @@ private fun PocketSenseHeader(
                         color = TextPrimary,
                     )
                     Text(
-                        text = "${strings.subtitle} • v1.1",
+                        text = "${strings.subtitle} • v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelSmall,
                         color = SolanaMint,
                     )

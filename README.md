@@ -28,14 +28,16 @@ adb reverse tcp:8787 tcp:8787
 
 ```sh
 ./gradlew testDebugUnitTest
-node --test backend/pulse.test.js
+node --test backend/*.test.js
 ```
 
 ### APK for judging
 
-The judging APK will be linked here after the HTTPS proxy and a clean install have been verified. The debug build above uses the local proxy through ADB.
+[Download the signed Pocket Sense judging APK](https://github.com/dinhhungnoracom/pocket-sense/releases/download/long-tail-2026/Pocket-Sense-Long-Tail.apk). It connects to the hosted HTTPS proxy on a fresh install.
 
-For the judging build, host the proxy over HTTPS, set `PROXY_PUBLIC_ORIGIN` to its public origin, and build with `./gradlew assembleRelease -PPROXY_RELEASE_URL=https://your-proxy.example`. Sign the resulting APK with your release keystore, verify the signature and install the APK on a clean device. The CoinGecko key stays on the proxy.
+To test the wallet flow, install a Devnet-capable wallet or [Solana Mobile Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases). In Pocket Sense, tap **Connect with Seeker**. In **Split**, get a quote, then choose **Friend Paid (Pay)** and **No Wallet Yet**. **Sign Payment IOU (Unpaid)** signs a shareable message without sending a payment.
+
+To build against your own proxy, see the [backend setup](backend/README.md). Set `-PPROXY_RELEASE_URL` and `-PWALLET_IDENTITY_ORIGIN` to your HTTPS origins when running `./gradlew assembleRelease` and sign the APK with the certificate declared in Digital Asset Links.
 
 ## How CoinGecko API is used
 
@@ -49,4 +51,4 @@ The debug build uses the Pocket Sense wallet QA origin. Its [Digital Asset Links
 
 ## Testing status
 
-Emulator checks cover Fake Wallet message signing, a Solflare QR preview, multi-pool demo alerts, replay and haptic profiles. Physical Seeker vibration and shake tests are pending.
+The signed judging APK passed a clean emulator install, Fake Wallet Devnet verification and BillSnap off-chain message signing. Emulator checks also cover a Solflare QR preview, multi-pool demo alerts, replay and haptic profiles. Physical Seeker vibration and shake tests are pending.

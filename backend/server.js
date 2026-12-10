@@ -119,10 +119,7 @@ async function fetchCoinGecko(endpointPath, signal) {
       [AUTH_HEADER]: API_KEY,
     },
   });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`CoinGecko API ${res.status}: ${body.slice(0, 200)}`);
-  }
+  if (!res.ok) throw new Error(`CoinGecko API returned HTTP ${res.status}`);
   return res.json();
 }
 
@@ -191,15 +188,6 @@ async function handleWalletBalances(address) {
     solValueUsd: solBalance * solPriceUsd,
     splTokenCount,
     attribution: 'Data powered by CoinGecko',
-  };
-}
-
-async function handleDevnetAirdrop(address) {
-  const sig = await solanaRpc('requestAirdrop', [address, 1_000_000_000]);
-  return {
-    ok: true,
-    amountSol: 1.0,
-    signature: sig,
   };
 }
 
@@ -486,9 +474,9 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload, null, 2));
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res, parsedUrl = new URL(req.url, 'http://localhost')) {
   try {
-    const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
     const pathname = parsedUrl.pathname;
 
     if (pathname === '/health') {
@@ -526,12 +514,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, data);
     }
 
-    if (pathname.startsWith('/api/wallet/') && pathname.endsWith('/airdrop')) {
-      const address = pathname.split('/')[3];
-      const data = await handleDevnetAirdrop(address);
-      return sendJson(res, 200, data);
-    }
-
     if (pathname === '/api/split/quote') {
       const amount = Number(parsedUrl.searchParams.get('amount') || 0);
       const currency = (parsedUrl.searchParams.get('currency') || 'USD').toUpperCase();
@@ -546,13 +528,17 @@ const server = http.createServer(async (req, res) => {
     console.error('[Proxy Error]', err.message);
     return sendJson(res, 500, { error: err.message });
   }
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`Pocket Sense Proxy (Lens, BillSnap, RugPulse) on http://${HOST}:${PORT}`);
-  console.log(
-    `CoinGecko API Key configured: ${Boolean(
-      API_KEY && API_KEY !== 'your_coingecko_analyst_api_key_here'
-    )} (tier: ${API_TIER})`
-  );
-});
+module.exports = { handleRequest };
+
+if (require.main === module) {
+  http.createServer((req, res) => handleRequest(req, res)).listen(PORT, HOST, () => {
+    console.log(`Pocket Sense Proxy (Lens, BillSnap, RugPulse) on http://${HOST}:${PORT}`);
+    console.log(
+      `CoinGecko API Key configured: ${Boolean(
+        API_KEY && API_KEY !== 'your_coingecko_analyst_api_key_here'
+      )} (tier: ${API_TIER})`
+    );
+  });
+}

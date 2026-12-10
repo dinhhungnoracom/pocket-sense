@@ -1,0 +1,17 @@
+{
+  "framework": null,
+  "functions": {
+    "api/pocket-sense.js": { "maxDuration": 30 }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/pocket-sense?__pocket_path=/" },
+    { "source": "/health", "destination": "/api/pocket-sense?__pocket_path=/health" },
+    { "source": "/.well-known/assetlinks.json", "destination": "/api/pocket-sense?__pocket_path=/.well-known/assetlinks.json" },
+    { "source": "/api/lens/presets", "destination": "/api/pocket-sense?__pocket_path=/api/lens/presets" },
+    { "source": "/api/lens/scan", "destination": "/api/pocket-sense?__pocket_path=/api/lens/scan" },
+    { "source": "/api/logo/:id", "destination": "/api/pocket-sense?__pocket_path=/api/logo/:id" },
+    { "source": "/api/pulse/snapshot", "destination": "/api/pocket-sense?__pocket_path=/api/pulse/snapshot" },
+    { "source": "/api/split/quote", "destination": "/api/pocket-sense?__pocket_path=/api/split/quote" },
+    { "source": "/api/wallet/:address/balances", "destination": "/api/pocket-sense?__pocket_path=/api/wallet/:address/balances" }
+  ]
+}

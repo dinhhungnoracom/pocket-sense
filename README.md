@@ -4,7 +4,7 @@
 
 Pocket Sense is a native Android app for exploring Solana tokens, splitting receipts, and following liquidity risk. Built with Kotlin and Jetpack Compose for the [Long Tail Seeker Mobile Apps track](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data).
 
-Developed solo by [@bosua_handmade](https://x.com/bosua_handmade).
+Developed solo by [dinhhungnoracom on GitHub](https://github.com/dinhhungnoracom) · [@bosua_handmade on X](https://x.com/bosua_handmade).
 
 | CoinLens | BillSnap | RugPulse |
 | --- | --- | --- |

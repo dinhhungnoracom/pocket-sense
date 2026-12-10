@@ -35,6 +35,8 @@ node --test backend/*.test.js
 
 [Download the signed Pocket Sense judging APK](https://github.com/dinhhungnoracom/pocket-sense/releases/download/long-tail-2026/Pocket-Sense-Long-Tail.apk). It connects to the hosted HTTPS proxy on a fresh install.
 
+[Watch the 2-minute Android demo on YouTube](https://www.youtube.com/shorts/vRyntsEvoJE) to see CoinLens, BillSnap, RugPulse and an off-chain IOU signed in Fake Wallet.
+
 To test the wallet flow, install a Devnet-capable wallet or [Solana Mobile Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases). In Pocket Sense, tap **Connect with Seeker**. In **Split**, get a quote, then choose **Friend Paid (Pay)** and **No Wallet Yet**. **Sign Payment IOU (Unpaid)** signs a shareable message without sending a payment.
 
 To build against your own proxy, see the [backend setup](backend/README.md). Set `-PPROXY_RELEASE_URL` and `-PWALLET_IDENTITY_ORIGIN` to your HTTPS origins when running `./gradlew assembleRelease` and sign the APK with the certificate declared in Digital Asset Links.
